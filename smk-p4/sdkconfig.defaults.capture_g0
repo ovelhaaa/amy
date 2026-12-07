@@ -1,0 +1,2 @@
+# Build the capture code without binding an unverified board profile.
+CONFIG_SMKP4_AUDIO_CAPTURE=y
