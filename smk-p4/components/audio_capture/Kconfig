@@ -1,0 +1,8 @@
+config SMKP4_AUDIO_CAPTURE
+    bool "P4my G0 audio capture infrastructure"
+    depends on IDF_TARGET_ESP32P4 && SMKP4_STANDALONE && !SMKP4_PCM_DIAGNOSTIC
+    default n
+    help
+        Include the bounded PCM recorder, ESP-IDF I2S RX adapter and boot
+        diagnostics. A verified board binding must supply the codec and pins.
+        Without it the firmware reports capture unavailable.

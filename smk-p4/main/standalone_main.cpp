@@ -3,6 +3,9 @@
 #include "gate0_diagnostics.h"
 #include "display_test.h"
 #include "pcm5102_output.h"
+#ifdef CONFIG_SMKP4_AUDIO_CAPTURE
+#include "capture_idf.h"
+#endif
 #include "pcm_test.h"
 #include "amy_runtime.h"
 #ifdef SMKP4_UNIFIED_ENGINE
@@ -462,6 +465,14 @@ extern "C" void app_main() {
     if(!display_ready || (!diagnostic && !ui_ready)) ESP_LOGE(kTag,"Display/UI failed; audio owner continues");
 #ifdef CONFIG_SMKP4_HARDWARE_017B_TELEMETRY
     reportHeap("after_display");
+#endif
+#ifdef CONFIG_SMKP4_AUDIO_CAPTURE
+    {
+        using namespace smk::p4::capture;
+        Capture capture(psramMemory(), clockUs);
+        capture.begin(nullptr, smk::p4::audio::kSampleRateHz, I2sRx::kBlockFrames);
+        report(capture, "unverified_board", nullptr);
+    }
 #endif
     TickType_t last_report = xTaskGetTickCount();
     for (;;) {

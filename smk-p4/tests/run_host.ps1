@@ -20,6 +20,12 @@ try {
     & ./build/smk_p4_display/pcm_driver_test.exe
     if ($LASTEXITCODE -ne 0) { throw 'PCM driver tests failed' }
     Write-Host 'PASS: I2S lifecycle, silent preload, PCM contract and injected failures (mock driver)'
+    $capture = "smk-p4/components/audio_capture"
+    & g++ -std=c++17 -O2 -Wall -Wextra -Werror "-I$capture" -Ismk-p4/tests/mocks smk-p4/tests/audio_capture_test.cpp "$capture/audio_capture.cpp" "$capture/capture_idf.cpp" -o build/smk_p4_display/audio_capture_test.exe
+    if ($LASTEXITCODE) { throw "Capture compilation failed" }
+    & ./build/smk_p4_display/audio_capture_test.exe
+    if ($LASTEXITCODE) { throw "Capture tests failed" }
+    Write-Host "PASS: audio capture lifecycle, PCM, metering and RX failure handling"
     & python -m unittest discover -s smk-p4/tests -p 'test_*.py'
     if ($LASTEXITCODE -ne 0) { throw 'P4 measurement parser tests failed' }
 } finally { Pop-Location }
