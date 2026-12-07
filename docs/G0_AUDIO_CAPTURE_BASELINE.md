@@ -60,3 +60,32 @@ vínculo verificado, o app reporta captura indisponível no serial e segue
 com o instrumento. O perfil normal mantém o recurso compilado fora.
 Consultar [qualificação física](G0_HARDWARE_VALIDATION.md) para os gates
 de placa e [plano G1](G1_ENGINE_ARCHITECTURE_PLAN.md) para os contratos futuros.
+
+## Validação executada
+
+- **PASS** — `powershell -ExecutionPolicy Bypass -File smk-p4/tests/run_host.ps1`.
+  Gravador e adapter RX simulados, 5 s/240.000 amostras e último bloco
+  parcial, conversão dos dois slots, RMS/pico/DC/clipping, inicialização,
+  falha de alocação, ausência de fonte, timeout, overrun, stop e reset.
+  Inclui regressão de boot, display e TX, mais 34 testes Python.
+- **PASS** — `pio run -d smk-p4 -e guition-editor-8 -j 8` na baseline e
+  `pio run -d smk-p4 -e guition-editor-8-capture-g0 -j 12` no G0.
+  O PlatformIO reportou 71.096 → 71.108 B de RAM estática (+12 B) e
+  1.534.978 → 1.537.014 B de Flash (+2.036 B). O delta é do build em que
+  RX continua sem vínculo. Heap, stack, DMA e render sob captura real
+  exigem qualificação em hardware.
+- **PASS** — Auditoria `check_blueprint_build.py` do perfil G0 e as 15
+  entradas da [matriz de firmware](https://github.com/ovelhaaa/amy/actions/runs/47892661826),
+  incluindo editor opt-in e bench opt-in, doze perfis de referência P4 e
+  o S3 link. O job de host dessa primeira execução encontrou o caminho
+  ausente de headers do AMY no runner legado de touch.
+- **PASS** — `tests/run_smk_link.ps1` após incluir `src` no comando de
+  compilação do teste touch. `run_usb.ps1`, `run_performance_014.ps1`,
+  `run_smk25_0142.ps1`, `run_retrigger_probe.ps1` e `run_harmony.ps1`
+  também passaram localmente.
+- **PASS** — `run_arp_015.ps1 -Runtime -BaselineRoot <worktree-019a1>`
+  depois de `run_harmony.ps1`. O PCM com Arp desligado coincidiu com
+  a baseline, SHA-256
+  `11fab98798fb56ec284f0723d115c829643ed0dc41e46fac926c023761fa6bf5`.
+- **NOT RUN** — Placa, saída analógica, captura de voz e impacto no
+  render sob uso físico. O SD ainda não está montado pelo standalone.

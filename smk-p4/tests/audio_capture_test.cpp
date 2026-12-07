@@ -146,6 +146,17 @@ void rxTest() {
         assert(pcm[0] == (slot == Slot::Left ? INT16_MIN : INT16_MAX));
         assert(pcm[1] == pcm[0]);
 
+        assert(recorder.start(5) == Error::None);
+        constexpr size_t frames = 5 * 48000;
+        constexpr size_t blocks = (frames + I2sRx::kBlockFrames - 1) / I2sRx::kBlockFrames;
+        for (size_t i = 0; i < blocks; ++i) {
+            assert(recorder.state() == State::Recording);
+            assert(recorder.service() == Error::None);
+        }
+        assert(recorder.state() == State::Complete && !rx.running());
+        assert(recorder.telemetry().frames == frames && recorder.telemetry().blocks == blocks);
+        assert(recorder.read(frames - 1, pcm.data(), pcm.size()) == 1);
+
         assert(recorder.start(1) == Error::None);
         callbacks.on_recv_q_ovf(nullptr, nullptr, irq_context);
         assert(recorder.service() == Error::Overrun && !rx.running());
@@ -196,7 +207,7 @@ esp_err_t i2s_channel_disable(i2s_chan_handle_t) {
     return ESP_OK;
 }
 esp_err_t i2s_channel_read(i2s_chan_handle_t, void* output, size_t bytes, size_t* read, uint32_t timeout) {
-    assert(rx_running && bytes == 1024 && timeout == 25);
+    assert(rx_running && (bytes == 1024 || bytes == 512) && timeout == 25);
     if (overflow_in_read) callbacks.on_recv_q_ovf(nullptr, nullptr, irq_context);
     if (read_status != ESP_OK) return read_status;
     auto* pcm = static_cast<int16_t*>(output);
