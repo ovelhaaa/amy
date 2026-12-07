@@ -1,8 +1,21 @@
 config SMKP4_AUDIO_CAPTURE
-    bool "P4my G0 audio capture infrastructure"
-    depends on IDF_TARGET_ESP32P4 && SMKP4_STANDALONE && !SMKP4_PCM_DIAGNOSTIC
+    bool "Compile G0 capture infrastructure"
+    depends on SMKP4_STANDALONE
+    default n
+
+config SMKP4_CAPTURE_GUITION_JC4880P443C_I_W
+    bool "Enable capture on the Guition JC4880P443C_I_W reference wiring"
+    depends on SMKP4_AUDIO_CAPTURE && IDF_TARGET_ESP32P4 && ESP_CONSOLE_USB_SERIAL_JTAG
     default n
     help
-        Include the bounded PCM recorder, ESP-IDF I2S RX adapter and boot
-        diagnostics. A verified board binding must supply the codec and pins.
-        Without it the firmware reports capture unavailable.
+        Opt in only after matching the PCB to the G0.1 qualification guide.
+
+if SMKP4_CAPTURE_GUITION_JC4880P443C_I_W
+config SMKP4_CAPTURE_ADC_RIGHT_SLOT
+    bool "Read the right ES8311 I2S slot"
+    default n
+
+config SMKP4_CAPTURE_LONG_TAKES
+    bool "Allow 10 and 30 second captures subject to the PSRAM reserve"
+    default n
+endif

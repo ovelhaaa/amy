@@ -12,6 +12,9 @@ public:
     Pcm5102Output& operator=(const Pcm5102Output&) = delete;
     esp_err_t begin(int bclk, int ws, int data);
     esp_err_t start();
+#ifdef ESP_PLATFORM
+    i2s_port_t controller() const;
+#endif
     esp_err_t write(const int16_t* pcm, size_t frames);
     esp_err_t stop();
 private:

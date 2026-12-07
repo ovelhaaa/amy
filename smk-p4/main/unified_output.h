@@ -58,6 +58,10 @@ public:
         }
         return static_cast<esp_err_t>(error_.load());
     }
+#ifdef CONFIG_SMKP4_CAPTURE_GUITION_JC4880P443C_I_W
+    // Read by the owner only after start() observes initialized_.
+    i2s_port_t controller() const { return controller_; }
+#endif
     uint32_t silenceBlocks() const { return silence_blocks_.load(); }
     Metrics metrics() const { Metrics m{};if(metrics_)xQueuePeek(metrics_,&m,0);return m; }
 private:
@@ -66,6 +70,9 @@ private:
         Pcm5102Output output;
         auto error=output.begin(bclk_,ws_,data_);
         if(error==ESP_OK)error=output.start();
+#ifdef CONFIG_SMKP4_CAPTURE_GUITION_JC4880P443C_I_W
+        if(error==ESP_OK)controller_=output.controller();
+#endif
         error_.store(error);initialized_.store(true,std::memory_order_release);
         int16_t pcm[amy::kBlockFrames*2]{};
         int16_t last[2]{};
@@ -137,6 +144,9 @@ private:
     amy::PcmHandoff<amy::kPcmQueueBlocks> handoff_;
     int bclk_=0,ws_=0,data_=0;
     bool started_=false;
+#ifdef CONFIG_SMKP4_CAPTURE_GUITION_JC4880P443C_I_W
+    i2s_port_t controller_=I2S_NUM_AUTO;
+#endif
     std::atomic<bool> running_{false},initialized_{false},done_{false};
     std::atomic<int32_t> error_{ESP_OK};
     std::atomic<uint32_t> silence_blocks_{0};
