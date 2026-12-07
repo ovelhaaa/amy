@@ -61,7 +61,7 @@ void recorderTest() {
     assert(recorder.begin(&source, 5, 3) == Error::Unavailable);
     source.present = true;
     assert(recorder.begin(&source, 5, 3) == Error::None);
-    assert(recorder.state() == State::Idle && recorder.available());
+    assert(recorder.state() == State::Idle && recorder.available() && recorder.error() == Error::None);
     assert(recorder.service() == Error::InvalidState);
     assert(recorder.start(0) == Error::InvalidArgument);
     assert(recorder.start(6) == Error::InvalidArgument);
@@ -172,6 +172,9 @@ void rxTest() {
         bad_size = true;
         assert(recorder.service() == Error::Read && !rx.running());
         bad_size = false;
+        assert(recorder.reset() == Error::None);
+        assert(rx.end() == ESP_OK && !rx.available() && !rx_reserved);
+        assert(rx.begin(1, 0, config, slot) == ESP_OK && rx.available());
     }
     assert(!rx_reserved);
 }

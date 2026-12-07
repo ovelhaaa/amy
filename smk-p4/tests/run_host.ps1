@@ -26,6 +26,20 @@ try {
     & ./build/smk_p4_display/audio_capture_test.exe
     if ($LASTEXITCODE) { throw "Capture tests failed" }
     Write-Host "PASS: audio capture lifecycle, PCM, metering and RX failure handling"
+    & g++ -std=c++17 -O2 -Wall -Wextra -Werror "-I$capture" smk-p4/tests/recording_g01_test.cpp "$capture/audio_capture.cpp" "$capture/capture_command.cpp" "$capture/recording_session.cpp" "$capture/sample_store.cpp" "$capture/wave_export.cpp" -o build/smk_p4_display/recording_g01_test.exe
+    if ($LASTEXITCODE) { throw 'G0.1 capture compilation failed' }
+    $recordings = Join-Path ([IO.Path]::GetTempPath()) ("p4my-wave-" + [Guid]::NewGuid().ToString("N"))
+    try {
+        & ./build/smk_p4_display/recording_g01_test.exe $recordings
+        if ($LASTEXITCODE) { throw 'G0.1 session and WAV tests failed' }
+        & python smk-p4/tests/check_recording_g01_wave.py $recordings
+        if ($LASTEXITCODE) { throw 'Independent WAV verification failed' }
+    } finally {
+        if (Test-Path -LiteralPath $recordings) {
+            Get-ChildItem -LiteralPath $recordings -File | Remove-Item
+            Remove-Item -LiteralPath $recordings
+        }
+    }
     & python -m unittest discover -s smk-p4/tests -p 'test_*.py'
     if ($LASTEXITCODE -ne 0) { throw 'P4 measurement parser tests failed' }
 } finally { Pop-Location }
