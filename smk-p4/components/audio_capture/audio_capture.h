@@ -5,7 +5,7 @@
 
 namespace smk::p4::capture {
 
-enum class State { Unavailable, Idle, Recording, Complete, Failed };
+enum class State { Unavailable, Idle, Recording, Complete, Failed, Armed };
 enum class Error { None, InvalidArgument, InvalidState, Unavailable, NoMemory, Start, Stop, Read, Timeout, Overrun };
 enum class RxStatus { Data, Error, Timeout, Overrun };
 
@@ -39,6 +39,9 @@ struct Telemetry {
     uint32_t clipped = 0;
     uint32_t max_block_us = 0;
     uint32_t peak = 0;
+    uint32_t input_peak = 0;
+    uint32_t input_clipped = 0;
+    double input_rms = 0;
     double rms = 0;       // PCM16 units, including DC
     double dc_offset = 0; // PCM16 units
 };
@@ -46,15 +49,19 @@ struct Telemetry {
 class Capture {
 public:
     static constexpr size_t kMaxSeconds = 5;
+    static constexpr unsigned kAbsoluteMaxSeconds = 30;
     using Clock = uint64_t (*)();
 
-    Capture(Memory memory, Clock clock) : memory_(memory), clock_(clock) {}
+    Capture(Memory memory, Clock clock, unsigned max_seconds = kMaxSeconds)
+        : memory_(memory), clock_(clock),
+          max_seconds_(max_seconds <= kAbsoluteMaxSeconds ? max_seconds : kAbsoluteMaxSeconds) {}
     ~Capture();
     Capture(const Capture&) = delete;
     Capture& operator=(const Capture&) = delete;
 
     Error begin(Source* source, uint32_t rate_hz, size_t block_frames);
-    Error start(unsigned seconds);
+    // The source must outlive this recorder and must not retain read buffers.
+    Error start(unsigned seconds, uint16_t threshold = 0);
     Error service();
     Error stop();
     Error reset();
@@ -70,6 +77,9 @@ private:
 
     Memory memory_;
     Clock clock_;
+    unsigned max_seconds_;
+    uint16_t threshold_ = 0;
+    unsigned loud_blocks_ = 0;
     Source* source_ = nullptr;
     int16_t* pcm_ = nullptr;
     uint32_t rate_hz_ = 0;

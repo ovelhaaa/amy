@@ -3,7 +3,10 @@
 #include "gate0_diagnostics.h"
 #include "display_test.h"
 #include "pcm5102_output.h"
-#ifdef CONFIG_SMKP4_AUDIO_CAPTURE
+#if defined(CONFIG_SMKP4_CAPTURE_GUITION_JC4880P443C_I_W)
+#include "guition_board.h"
+#include "recording_worker.h"
+#elif defined(CONFIG_SMKP4_AUDIO_CAPTURE)
 #include "capture_idf.h"
 #endif
 #include "pcm_test.h"
@@ -69,6 +72,9 @@ struct Snapshot {
     uint64_t frames = 0, render_total_us = 0, command_total_us = 0, dma_total_us = 0;
     uint32_t command_max_us = 0, dma_max_us = 0, patch_max_us = 0, service_deadlines = 0;
     bool physical = false;
+#ifdef CONFIG_SMKP4_CAPTURE_GUITION_JC4880P443C_I_W
+    i2s_port_t tx_port = I2S_NUM_AUTO;
+#endif
     uint32_t blocks = 0, render_max_us = 0, render_deadlines = 0;
     uint32_t service_max_us = 0, refill_risks = 0, write_errors = 0, timeouts = 0;
     unsigned stack_free_bytes = 0;
@@ -189,6 +195,9 @@ void runAudio() {
     state.physical=true;
     if(state.error==ESP_OK) state.error=output.begin(CONFIG_SMKP4_PCM_BCLK, CONFIG_SMKP4_PCM_WS, CONFIG_SMKP4_PCM_DATA);
     if(state.error==ESP_OK) state.error=output.start();
+#ifdef CONFIG_SMKP4_CAPTURE_GUITION_JC4880P443C_I_W
+    if(state.error==ESP_OK) state.tx_port=output.controller();
+#endif
 #endif
     if(!tone.configure(CONFIG_SMKP4_PCM_TEST_HZ,kTestAmplitude)) state.error=ESP_ERR_INVALID_ARG;
     state.running=state.error==ESP_OK;
@@ -466,7 +475,15 @@ extern "C" void app_main() {
 #ifdef CONFIG_SMKP4_HARDWARE_017B_TELEMETRY
     reportHeap("after_display");
 #endif
-#ifdef CONFIG_SMKP4_AUDIO_CAPTURE
+#if defined(CONFIG_SMKP4_CAPTURE_GUITION_JC4880P443C_I_W)
+    if (const auto bus_error = guition::i2c_begin(); bus_error != ESP_OK)
+        ESP_LOGW(kTag, "Shared I2C unavailable: %s", esp_err_to_name(bus_error));
+    const auto capture_error = smk::p4::capture::startWorker(
+        guition::i2c_bus(), initial.tx_port, smk::p4::amy::kPostBootFreeInternalBytes,
+        smk::p4::amy::kPostBootLargestInternalBytes);
+    if (capture_error != ESP_OK)
+        ESP_LOGW(kTag, "Capture worker unavailable: %s", esp_err_to_name(capture_error));
+#elif defined(CONFIG_SMKP4_AUDIO_CAPTURE)
     {
         using namespace smk::p4::capture;
         Capture capture(psramMemory(), clockUs);
@@ -476,6 +493,9 @@ extern "C" void app_main() {
 #endif
     TickType_t last_report = xTaskGetTickCount();
     for (;;) {
+#ifdef CONFIG_SMKP4_CAPTURE_GUITION_JC4880P443C_I_W
+        smk::p4::capture::serviceCaptureConsole();
+#endif
         Snapshot current{};
         if(snapshots && xQueuePeek(snapshots,&current,0)==pdTRUE)
             backend.publish(current.engine,current.running && current.physical,current.render_max_us,current.render_deadlines);

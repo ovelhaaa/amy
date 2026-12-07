@@ -8,6 +8,10 @@
 namespace smk::p4::capture {
 namespace {
 
+// One RX channel per controller. A driver cleanup failure must never leave
+// the interrupt holding a pointer into an object that can be destroyed.
+std::atomic<bool> rx_overflow[I2S_NUM_AUTO]{};
+
 int16_t* allocatePcm(size_t frames) {
     return static_cast<int16_t*>(heap_caps_malloc(frames * sizeof(int16_t),
                                                  MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
@@ -21,10 +25,21 @@ Memory psramMemory() { return {allocatePcm, releasePcm}; }
 uint64_t clockUs() { return uint64_t(esp_timer_get_time()); }
 
 I2sRx::~I2sRx() {
-    if (channel_) {
-        stop();
-        i2s_del_channel(channel_);
+    const auto error = end();
+    if (error != ESP_OK)
+        ESP_LOGE("audio_capture", "RX teardown failed: %s", esp_err_to_name(error));
+}
+
+esp_err_t I2sRx::end() {
+    if (!channel_) return ESP_OK;
+    if (!stop()) return error_;
+    error_ = i2s_del_channel(channel_);
+    if (error_ == ESP_OK) {
+        channel_ = nullptr;
+        overflow_ = nullptr;
+        ready_ = false;
     }
+    return error_;
 }
 
 esp_err_t I2sRx::begin(i2s_port_t port, i2s_port_t tx_port, const i2s_std_config_t& config, Slot slot) {
@@ -47,26 +62,27 @@ esp_err_t I2sRx::begin(i2s_port_t port, i2s_port_t tx_port, const i2s_std_config
     if (error_ == ESP_OK) {
         i2s_event_callbacks_t callbacks{};
         callbacks.on_recv_q_ovf = onOverflow;
-        error_ = i2s_channel_register_event_callback(channel_, &callbacks, this);
+        overflow_ = &rx_overflow[port];
+        error_ = i2s_channel_register_event_callback(channel_, &callbacks, overflow_);
     }
     if (error_ != ESP_OK) {
-        i2s_del_channel(channel_);
-        channel_ = nullptr;
+        const auto setup_error = error_;
+        if (end() == ESP_OK) error_ = setup_error;
     }
     slot_ = slot;
+    ready_ = error_ == ESP_OK;
     return error_;
 }
 
 bool IRAM_ATTR I2sRx::onOverflow(i2s_chan_handle_t, i2s_event_data_t*, void* context) {
     static_assert(std::atomic<bool>::is_always_lock_free);
-    auto* self = static_cast<I2sRx*>(context);
-    self->overflow_.store(true, std::memory_order_relaxed);
+    static_cast<std::atomic<bool>*>(context)->store(true, std::memory_order_relaxed);
     return false;
 }
 
 bool I2sRx::start() {
-    if (!channel_ || running_) return false;
-    overflow_.store(false, std::memory_order_relaxed);
+    if (!ready_ || running_) return false;
+    overflow_->store(false, std::memory_order_relaxed);
     error_ = i2s_channel_enable(channel_);
     running_ = error_ == ESP_OK;
     return running_;
@@ -80,17 +96,18 @@ bool I2sRx::stop() {
         return false;
     }
     running_ = false;
+    error_ = ESP_OK;
     return true;
 }
 
 RxBlock I2sRx::read(int16_t* mono, size_t frames) {
     if (!running_ || !mono || frames == 0 || frames > kBlockFrames) return {RxStatus::Error, 0};
-    if (overflow_.load(std::memory_order_relaxed)) return {RxStatus::Overrun, 0};
+    if (overflow_->load(std::memory_order_relaxed)) return {RxStatus::Overrun, 0};
 
     constexpr size_t frame_bytes = sizeof(int16_t) * 2;
     size_t bytes_read = 0;
     error_ = i2s_channel_read(channel_, stereo_, frames * frame_bytes, &bytes_read, kTimeoutMs);
-    if (overflow_.load(std::memory_order_relaxed)) return {RxStatus::Overrun, 0};
+    if (overflow_->load(std::memory_order_relaxed)) return {RxStatus::Overrun, 0};
     if (error_ == ESP_ERR_TIMEOUT) return {RxStatus::Timeout, 0};
     if (error_ != ESP_OK || bytes_read % frame_bytes != 0 || bytes_read > frames * frame_bytes)
         return {RxStatus::Error, 0};

@@ -34,6 +34,13 @@ esp_err_t Pcm5102Output::begin(int bclk, int ws, int data) {
     }
     return error;
 }
+#ifdef ESP_PLATFORM
+i2s_port_t Pcm5102Output::controller() const {
+    i2s_chan_info_t info{};
+    return channel_ && i2s_channel_get_info(channel_, &info) == ESP_OK ? info.id : I2S_NUM_AUTO;
+}
+#endif
+
 esp_err_t Pcm5102Output::start() {
     if (!channel_ || started_) return ESP_ERR_INVALID_STATE;
     const int16_t silence[kBlockSamples]{};

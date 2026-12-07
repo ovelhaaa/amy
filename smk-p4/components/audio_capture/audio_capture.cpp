@@ -16,6 +16,7 @@ Error Capture::begin(Source* source, uint32_t rate_hz, size_t block_frames) {
         rate_hz == 0 || rate_hz > 48000 || block_frames == 0 || block_frames > rate_hz)
         return Error::InvalidArgument;
 
+    source_ = nullptr;
     reset();
     source_ = source;
     rate_hz_ = rate_hz;
@@ -25,12 +26,12 @@ Error Capture::begin(Source* source, uint32_t rate_hz, size_t block_frames) {
         return error_ = Error::Unavailable;
     }
     state_ = State::Idle;
-    return Error::None;
+    return error_ = Error::None;
 }
 
-Error Capture::start(unsigned seconds) {
+Error Capture::start(unsigned seconds, uint16_t threshold) {
     if (running_) return Error::InvalidState;
-    if (seconds == 0 || seconds > kMaxSeconds) return Error::InvalidArgument;
+    if (seconds == 0 || seconds > max_seconds_ || threshold > INT16_MAX) return Error::InvalidArgument;
     if (reset() != Error::None) return error_;
 
     target_ = seconds * rate_hz_;
@@ -43,12 +44,14 @@ Error Capture::start(unsigned seconds) {
     }
 
     running_ = true;
-    state_ = State::Recording;
+    threshold_ = threshold;
+    loud_blocks_ = 0;
+    state_ = threshold ? State::Armed : State::Recording;
     return Error::None;
 }
 
 Error Capture::service() {
-    if (state_ != State::Recording) return Error::InvalidState;
+    if (state_ != State::Recording && state_ != State::Armed) return Error::InvalidState;
 
     const auto start_us = clock_();
     const auto want = std::min(block_frames_, target_ - stats_.frames);
@@ -64,16 +67,42 @@ Error Capture::service() {
     } else if (result.status != RxStatus::Data || result.frames == 0) {
         error = Error::Read;
     } else {
+        uint64_t block_squares = 0;
+        int64_t block_sum = 0;
+        uint32_t block_peak = 0;
+        uint32_t block_clipped = 0;
+        size_t above_threshold = 0;
         for (size_t i = 0; i < result.frames; ++i) {
             const int32_t sample = block[i];
             const auto magnitude = uint32_t(sample < 0 ? -sample : sample);
-            sum_ += sample;
-            squares_ += uint64_t(sample * sample);
-            stats_.peak = std::max(stats_.peak, magnitude);
-            if (sample == INT16_MIN || sample == INT16_MAX) ++stats_.clipped;
+            block_sum += sample;
+            block_squares += uint64_t(sample * sample);
+            block_peak = std::max(block_peak, magnitude);
+            if (magnitude > threshold_) ++above_threshold;
+            if (sample == INT16_MIN || sample == INT16_MAX) ++block_clipped;
         }
-        stats_.frames += result.frames;
-        ++stats_.blocks;
+        stats_.input_peak = block_peak;
+        stats_.input_clipped = block_clipped;
+        stats_.input_rms = std::sqrt(double(block_squares) / double(result.frames));
+        if (state_ == State::Armed) {
+            // Mean-centered energy rejects a DC offset. Require two full windows
+            // above threshold so a single transient or short read cannot arm it.
+            const auto n = int64_t(result.frames);
+            const auto energy = int64_t(block_squares) * n - block_sum * block_sum;
+            const auto limit = int64_t(threshold_) * threshold_ * n * n;
+            const bool loud = result.frames == block_frames_ && energy > limit &&
+                              above_threshold >= (result.frames + 7) / 8;
+            loud_blocks_ = loud ? loud_blocks_ + 1 : 0;
+            if (loud_blocks_ == 2) state_ = State::Recording;
+        }
+        if (state_ == State::Recording) {
+            sum_ += block_sum;
+            squares_ += block_squares;
+            stats_.peak = std::max(stats_.peak, block_peak);
+            stats_.clipped += block_clipped;
+            stats_.frames += result.frames;
+            ++stats_.blocks;
+        }
     }
     const auto elapsed_us = std::min<uint64_t>(clock_() - start_us, UINT32_MAX);
     stats_.max_block_us = std::max(stats_.max_block_us, uint32_t(elapsed_us));
@@ -111,6 +140,7 @@ Error Capture::finish(Error error) {
     running_ = false;
     error_ = error;
     state_ = error != Error::None ? State::Failed : stats_.frames ? State::Complete : State::Idle;
+    if (state_ != State::Complete) release();
     return error_;
 }
 

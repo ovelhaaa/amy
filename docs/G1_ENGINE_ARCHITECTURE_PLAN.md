@@ -1,14 +1,16 @@
 # G1 — Plano de integração de engines
 
-O G0 acrescenta a captura como fonte separada e preserva a cadeia do AMY. Os
-contratos abaixo são propostas para os próximos incrementos. A unidade de
-trabalho do render continua sendo o bloco de 256 frames a 48 kHz.
+A G0.1 acrescenta um worker de captura e exportação com
+[perfil opt-in](G01_CODEC_BINDING.md) e [SampleStore de uma tomada](G01_SAMPLE_CAPTURE_AND_STORAGE.md).
+A unidade de trabalho do render continua sendo o bloco de 256 frames a
+48 kHz. Os contratos abaixo descrevem a evolução após a
+[qualificação de bancada](G01_HARDWARE_QUALIFICATION.md).
 
 | Módulo | Contrato mínimo e ponto de integração |
 | --- | --- |
 | Engine Router | Proprietário `amy_owner`. Recebe eventos após a política musical e chama o motor selecionado no limite do bloco. Cada motor oferece note on/off por identidade da nota, aplicação de parâmetros por ID, render estéreo e reset. Troca com liberação pelo dono antigo, silêncio/fade e confirmação via snapshot. Iniciar com AMY ou um motor adicional por vez. |
-| Audio Capture | Fonte independente, blocos PCM16 mono e taxa explícita. O worker publica uma tomada completa e seu tamanho. O proprietário fecha ou invalida a tomada antes de devolver o buffer. As gravações ficam fora do render. |
-| SampleStore | Handle por ID e geração, PCM imutável enquanto em uso, canais, taxa, quantidade de frames, root MIDI, loop dentro dos limites. Worker faz I/O e retém referências. O áudio aceita ou devolve o handle numa fila limitada a cada troca, sem liberar heap. |
+| Audio Capture | Fonte independente, blocos PCM16 mono e taxa explícita. G0.1 publica uma tomada imutável para exportação síncrona no worker. Reutilizar o mesmo formato no sampler e confirmar margens com RX/SD antes de ligar a captura à saída. |
+| SampleStore | Handle por ID e geração, PCM imutável enquanto em uso, canais, taxa, quantidade de frames, root MIDI, loop dentro dos limites. A G0.1 implementa geração e metadados PCM, com leitura no worker. Para audição, o worker deverá reter o buffer até confirmação de devolução por fila limitada. A saída retoma AMY com rampa após Stop, Panic ou fim da tomada. A liberação de heap permanece no worker. |
 | PCM Sampler | Usa o mesmo contrato do router, com voz limitada, interpolação linear, leitura fora dos limites tratada, loop e ADSR. A contribuição é renderizada em bloco pré-alocado com formato e headroom definidos. Primeiro avaliar a API de PCM em memória do AMY como alternativa ao motor separado. |
 | Granular | Mesmo contrato, sample retido, pool fixo de vozes/grãos, parâmetros com rampas, RNG com semente e descarte determinístico. Comparar prazo máximo e polifonia sob carga antes de ampliar o pool. |
 | Mixer estéreo | Combina blocos em acumulador com headroom suficiente, rampas de ganho e saturação na única fronteira PCM16. No primeiro incremento, o caminho AMY toca sozinho através do comportamento atual, com comparação de PCM como teste de regressão. |

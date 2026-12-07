@@ -24,7 +24,7 @@ def main():
     project = Path(__file__).resolve().parents[1]
     environment = "guition-standalone-blueprint" + (f"-{args.voices}" if args.voices != 4 else "")
     if args.environment:
-        profile = args.environment.removesuffix("-capture-g0")
+        profile = re.sub(r"-capture-g01?$", "", args.environment)
         require(profile in {"guition-editor-8", "guition-editor-8-bench", "guition-factory-8", "guition-factory-8-bench", "guition-harmony-8", "guition-harmony-8-bench", "guition-unified-engine-8-bench", "guition-unified-engine-8", "guition-sound-library-8-bench", "guition-sound-library-8", "guition-standalone-blueprint", "guition-standalone-blueprint-6", "guition-standalone-blueprint-8", "guition-standalone-blueprint-6-bench", "guition-standalone-blueprint-8-bench"}, "unknown environment")
         environment = args.environment
     build = project / ".pio/build" / environment
@@ -36,9 +36,15 @@ def main():
     require((defines.get("CONFIG_SMKP4_UNIFIED_ENGINE")=="1")==args.unified_engine, "effective unified engine profile")
     require(defines.get("CONFIG_SMKP4_AMY_VOICES") == str(args.voices), "compiled polyphony differs from selected profile")
     require((defines.get("CONFIG_SMKP4_HARDWARE_017B_TELEMETRY") == "1") ==
-            (environment.removesuffix("-capture-g0") == "guition-editor-8-bench"), "0.17B bench-only telemetry")
-    capture_enabled = environment.endswith("-capture-g0")
-    require((defines.get("CONFIG_SMKP4_AUDIO_CAPTURE") == "1") == capture_enabled, "G0 capture Kconfig gate")
+            (re.sub(r"-capture-g01?$", "", environment) == "guition-editor-8-bench"), "0.17B bench-only telemetry")
+    capture_bound = environment.endswith("-capture-g01")
+    capture_enabled = environment.endswith("-capture-g0") or capture_bound
+    require((defines.get("CONFIG_SMKP4_AUDIO_CAPTURE") == "1") == capture_enabled, "capture Kconfig gate")
+    require((defines.get("CONFIG_SMKP4_CAPTURE_GUITION_JC4880P443C_I_W") == "1") == capture_bound,
+            "physical capture profile gate")
+    if capture_bound:
+        require(defines.get("CONFIG_FATFS_LFN_HEAP") == "1", "FAT long paths")
+        require("CONFIG_SMKP4_CAPTURE_LONG_TAKES" not in defines, "default capture memory limit")
     for key in ("CONFIG_IDF_TARGET_ESP32P4", "CONFIG_SMKP4_STANDALONE", "CONFIG_SMKP4_UI_BLUEPRINT", "CONFIG_LV_FONT_MONTSERRAT_14"):
         require(defines.get(key) == "1", key)
     for key in ("CONFIG_SMK_LINK_ENABLED", "CONFIG_SMKP4_PCM_DIAGNOSTIC"):
@@ -57,6 +63,9 @@ def main():
     for capture_file in ("audio_capture.cpp", "capture_idf.cpp"):
         require(any(path.endswith("/audio_capture/" + capture_file) for path in files) == capture_enabled,
                 "G0 capture translation unit: " + capture_file)
+    for capture_file in ("es8311_control.cpp", "recording_worker.cpp", "recording_sd.cpp", "wave_export.cpp"):
+        require(any(path.endswith("/audio_capture/" + capture_file) for path in files) == capture_bound,
+                "G0.1 capture translation unit: " + capture_file)
     require(not any(path.endswith(("p4_link.cpp", "esp_preview_main.cpp")) for path in files), "wrong app sources")
     lvgl_roots = {path.split("/src/")[0] for path in files if "/lvgl__lvgl/src/" in path}
     require(len(lvgl_roots) == 1, "missing or duplicated LVGL source tree")
@@ -65,7 +74,10 @@ def main():
         require(flag in amy["command"], flag)
     firmware = (build / "firmware.bin").read_bytes()
     require(len(firmware) > 0, "missing firmware")
-    require((b"CAPTURE codec=" in firmware) == capture_enabled, "G0 capture serial diagnostics gate")
+    require((b"CAPTURE codec=" in firmware) == (capture_enabled and not capture_bound),
+            "G0 capture serial diagnostics gate")
+    for marker in (b"CAPTURE state=", b"CAPTURE_SAVED"):
+        require((marker in firmware) == capture_bound, "G0.1 serial diagnostics gate: " + marker.decode())
     if args.sound_editor:
         require(args.full_factory and args.harmony and args.unified_engine and args.voices==8, "editor requires qualified factory baseline")
         require(b"SMK-P4 PERFORMANCE 0.15" in (build / "firmware.bin").read_bytes(), "missing 0.15 firmware identity")
