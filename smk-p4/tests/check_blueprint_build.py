@@ -74,7 +74,10 @@ def main():
         require(flag in amy["command"], flag)
     firmware = (build / "firmware.bin").read_bytes()
     require(len(firmware) > 0, "missing firmware")
-    require((b"CAPTURE codec=" in firmware) == capture_enabled, "G0 capture serial diagnostics gate")
+    require((b"CAPTURE codec=" in firmware) == (capture_enabled and not capture_bound),
+            "G0 capture serial diagnostics gate")
+    for marker in (b"CAPTURE state=", b"CAPTURE_SAVED"):
+        require((marker in firmware) == capture_bound, "G0.1 serial diagnostics gate: " + marker.decode())
     if args.sound_editor:
         require(args.full_factory and args.harmony and args.unified_engine and args.voices==8, "editor requires qualified factory baseline")
         require(b"SMK-P4 PERFORMANCE 0.15" in (build / "firmware.bin").read_bytes(), "missing 0.15 firmware identity")

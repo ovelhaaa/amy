@@ -1,3 +1,13 @@
+# P4my G0.1 — Primeira gravação PCM
+
+O perfil opt-in `guition-editor-8-bench-capture-g01` vincula o ES8311
+da Guition JC4880P443C_I_W ao gravador mono e exporta WAV por SDMMC.
+Os comandos `rec` são recebidos pelo console USB Serial/JTAG. Confira
+a revisão, o perfil e as etapas de bancada antes de testar na placa.
+
+[Guia de qualificação](../docs/G01_HARDWARE_QUALIFICATION.md) ·
+[Comandos e limites](../docs/G01_SAMPLE_CAPTURE_AND_STORAGE.md)
+
 # SMK-P4 0.19-A.1 - Harmonic Pads UX Hardening
 
 Owner-confirmed feedback distinguishes Capacity, Invalid, Released and HOLD
