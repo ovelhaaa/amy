@@ -255,9 +255,17 @@ private:
     bool active_ = false, audition_ = false, fresh_gain_ = true;
 };
 
-enum class Engine : uint8_t { Amy, Pcm };
+enum class Engine : uint8_t { Amy, Pcm
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+    , Granular
+#endif
+};
 enum class Action : uint8_t { Amy, Pcm, Play, Stop, Reverse, Root, Knob, Gate,
-                              Loop, Vintage, Cubic, Curve, Dither, Saturation, Playback };
+                              Loop, Vintage, Cubic, Curve, Dither, Saturation, Playback
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+    , Granular, GrainFreeze, GrainKnob
+#endif
+};
 struct Command { Action action; uint8_t id = 0, value = 0; uint32_t generation = 0; };
 struct Status {
     Engine engine = Engine::Amy, requested = Engine::Amy;
@@ -270,6 +278,13 @@ struct Status {
     unsigned active_voices = 0, capacity = 0, steals = 0;
 #else
     unsigned note_identity = 0;
+#endif
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+    uint32_t grain_fired = 0, grain_dropped = 0, grain_saturated = 0, grain_clipped = 0,
+             grain_render_max_us = 0;
+    unsigned grains = 0, grain_peak = 0, grain_pool = 0;
+    float grain_rms = 0, grain_pcm_peak = 0, grain_gain = 1, grain_render_mean_us = 0;
+    bool frozen = false;
 #endif
     uint8_t midi_note = 0;
     double position = 0, ratio = 1;

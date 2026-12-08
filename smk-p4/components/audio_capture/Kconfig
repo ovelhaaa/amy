@@ -58,3 +58,8 @@ config SMKP4_SAMPLE_SHARED_FX
         Adds one reserved AMY voice and two oscillators plus an external stereo
         block copy on the Audio Owner. Keep disabled in performance builds
         until gain, FX tails and hardware deadlines are qualified.
+
+config SMKP4_GRANULAR_G3
+    bool "Enable experimental dry G3 granular engine"
+    depends on SMKP4_SAMPLE_G2 && !SMKP4_SAMPLE_SHARED_FX
+    default n

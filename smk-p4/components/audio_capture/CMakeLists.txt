@@ -10,6 +10,9 @@ endif()
 if(CONFIG_SMKP4_SAMPLE_ENGINE)
     list(APPEND capture_sources "sample_library.cpp")
 endif()
+if(CONFIG_SMKP4_GRANULAR_G3)
+    list(APPEND capture_sources "granular_engine.cpp")
+endif()
 # The managed codec component is resolved for P4 via idf_component.yml.
 idf_component_register(SRCS ${capture_sources} INCLUDE_DIRS "."
                        REQUIRES esp_driver_i2s esp_driver_i2c

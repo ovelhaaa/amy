@@ -5,7 +5,7 @@ on:
     branches: [main, feature/smk-p4-smk25-integration-0142, feature/smk-p4-arpeggiator-015, feature/smk-p4-global-tempo-0151]
     paths: ['smk-p4/**', 'smk-s3/**', 'src/**', 'shared/**', 'tests/*smk_link*', 'tests/*smk_touch_note*', '.github/workflows/smk-p4-build.yml']
   pull_request:
-    branches: [main, feature/smk-p4-harmonic-pads-019a1, codex/p4my-g0-audio-capture, codex/p4my-g01-recording, codex/p4my-g1-playback]
+    branches: [main, feature/smk-p4-harmonic-pads-019a1, codex/p4my-g0-audio-capture, codex/p4my-g01-recording, codex/p4my-g1-playback, codex/p4my-g2-sampler]
     paths: ['smk-p4/**', 'smk-s3/**', 'src/**', 'shared/**', 'tests/*smk_link*', 'tests/*smk_touch_note*', '.github/workflows/smk-p4-build.yml']
   workflow_dispatch:
 
@@ -80,6 +80,9 @@ jobs:
           if ($LASTEXITCODE) { throw 'Could not create G1 PCM baseline' }
           ./smk-p4/tests/run_g1_runtime.ps1 -G2 -BaselineRoot build/g1_baseline
           ./smk-p4/tests/run_g1_runtime.ps1 -G2 -SharedFx
+          git worktree add --detach build/g2_baseline b4bf75710423060b6c42739861306f99642d92d7
+          if ($LASTEXITCODE) { throw "Could not create the audited G2 PCM baseline" }
+          ./smk-p4/tests/run_g1_runtime.ps1 -G3 -BaselineRoot build/g2_baseline
       - uses: actions/upload-artifact@v4
         with:
           name: p4my-g2-wav-fixtures
@@ -157,6 +160,10 @@ jobs:
             environment: guition-editor-8-bench-sample-g2-fx
             voices: 8
             audit_flags: --sound-library --unified-engine --harmony --full-factory --sound-editor --musical --environment guition-editor-8-bench-sample-g2-fx
+          - project: smk-p4
+            environment: guition-editor-8-bench-granular-g3
+            voices: 8
+            audit_flags: --sound-library --unified-engine --harmony --full-factory --sound-editor --musical --environment guition-editor-8-bench-granular-g3
           - project: smk-s3
             environment: esp32-s3-link
     steps:
