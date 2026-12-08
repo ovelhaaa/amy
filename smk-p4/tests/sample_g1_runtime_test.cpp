@@ -149,6 +149,61 @@ int main() {
         assert(block().transitioning);
         assert(block().engine == sample::Engine::Pcm);
     }
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+    // Exercise mode changes while a sample and musical ownership are live.
+    arp_on.value = 0;
+    arp_on.token = commands.nextToken();
+    arp_on.timestamp_ms = tick;
+    assert(commands.push(arp_on));
+    block();
+    midi(0x90, 60, 100);
+    assert(block().active_voices == 1);
+    send(sample::Action::Granular);
+    assert(block().transitioning);
+    assert(block().engine == sample::Engine::Granular && runtime.snapshot().active_notes == 0);
+    assert(block().sample.pcm == nullptr && sample::samples.pins(pcm.data()));
+    for (uint8_t pitch : {60, 64, 67, 71}) midi(0x90, pitch, 100);
+    assert(block().active_voices == 4 && block().grains > 0);
+    midi(0x90, 74, 100);
+    assert(block().active_voices == 4 && runtime.snapshot().active_notes == 4);
+    send(sample::Action::GrainFreeze, 1);
+    const auto frozen_position = block().position;
+    assert(block().frozen && block().position == frozen_position);
+    midi(0xb0, 64, 127);
+    midi(0x80, 60, 0);
+    assert(block().active_voices == 4);
+    midi(0xb0, 64, 0);
+    block();
+    assert(runtime.snapshot().active_notes == 3);
+    midi(0x90, 76, 100);
+    assert(block().active_voices == 4 && runtime.snapshot().active_notes == 4);
+    midi(0x80, 60, 0);
+    assert(block().active_voices == 4 && runtime.snapshot().active_notes == 4);
+    assert(sample::samples.offer({pcm.data(), uint32_t(pcm.size()), 32000}));
+    assert(!block().playing && block().grains == 0 && runtime.snapshot().active_notes == 0);
+    midi(0x90, 66, 100);
+    assert(block().playing);
+    runtime.usbInput().commands.panic();
+    assert(!block().playing && block().grains == 0);
+    midi(0x90, 67, 100);
+    assert(block().playing);
+    send(sample::Action::Amy);
+    assert(block().transitioning);
+    assert(block().engine == sample::Engine::Amy && runtime.snapshot().active_notes == 0);
+    midi(0x90, 60, 100);
+    assert(block().engine == sample::Engine::Amy && runtime.snapshot().active_notes == 1);
+    send(sample::Action::Granular);
+    assert(block().transitioning);
+    assert(block().engine == sample::Engine::Granular && !block().playing);
+    // This host has no recording worker; returned slots remain occupied until reaped.
+    assert(!sample::samples.offer({}));
+    assert(block().engine == sample::Engine::Granular);
+    sample::samples.reap();
+    assert(sample::samples.offer({}));
+    assert(block().transitioning);
+    assert(block().engine == sample::Engine::Amy && !sample::samples.pins(pcm.data()));
+    std::puts("PASS Audio Owner PCM/GRANULAR/AMY, Freeze, allocation probe, retrigger, sustain, sample retirement and USB recovery");
+#endif
     runtime.end();
     assert(!sample::samples.pins(pcm.data()));
     std::puts("PASS real Audio Owner AMY/PCM switching, generations, sustain, Panic and retained sample release");

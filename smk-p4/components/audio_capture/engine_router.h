@@ -3,6 +3,9 @@
 #ifdef CONFIG_SMKP4_SAMPLE_G2
 #include "polyphonic_player.h"
 #endif
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+#include "granular_engine.h"
+#endif
 
 namespace smk::p4::sample {
 
@@ -10,7 +13,11 @@ namespace smk::p4::sample {
 // one engine, then calls finishBlock. No callback runs on the output task.
 class Router {
 public:
-    explicit Router(Samples& bank) : bank_(bank) {}
+    explicit Router(Samples& bank) : bank_(bank) {
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+        grain_.begin(Player::kRate, 16, 4);
+#endif
+    }
     ~Router() { bank_.returnActive(); }
     Router(const Router&) = delete;
     Router& operator=(const Router&) = delete;
@@ -20,6 +27,10 @@ public:
         view_ = {};
         player_.bind({});
         player_.clear();
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+        grain_.reset();
+        grain_render_count_ = 0;
+#endif
         const auto generation = state_.generation;
         state_ = {};
         state_.generation = generation;
@@ -35,14 +46,20 @@ public:
             audition_ = false;
             view_ = next;
             player_.bind(view_);
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+            grain_.bind(view_);
+#endif
             state_.sample = view_;
             state_.sample.pcm = nullptr;
             if (++state_.generation == 0) ++state_.generation;
-            if (!view_ && state_.engine == Engine::Pcm) state_.requested = Engine::Amy;
+            if (!view_ && sampled()) state_.requested = Engine::Amy;
         }
-        if (!faded_out_) return replaced && pcm();
+        if (!faded_out_) return replaced && sampled();
         faded_out_ = false;
-        if (state_.requested == Engine::Pcm && !view_) state_.requested = Engine::Amy;
+        if (state_.requested != Engine::Amy && !view_) state_.requested = Engine::Amy;
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+        if (granular() && state_.requested != Engine::Granular) grain_.panic(false);
+#endif
         state_.engine = state_.requested;
         if (++state_.generation == 0) ++state_.generation;
         fade_in_ = true;
@@ -63,10 +80,26 @@ public:
                 state_.requested = Engine::Pcm;
                 audition_ = c.action == Action::Play;
                 break;
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+            case Action::Granular:
+                if (!view_) { ++state_.rejected; return; }
+                state_.requested = Engine::Granular;
+                audition_ = false;
+                break;
+            case Action::GrainFreeze: {
+                auto gp = grain_.parameters();
+                gp.freeze = c.value != 0;
+                grain_.parameters(gp);
+                break;
+            }
+            case Action::GrainKnob:
+                if (!grainKnob(c.id, c.value)) { ++state_.rejected; return; }
+                break;
+#endif
             case Action::Stop:
                 if (audition_ && !pcm()) state_.requested = state_.engine;
                 audition_ = false;
-                player_.stop();
+                silenceVoice();
                 if (++state_.generation == 0) ++state_.generation;
                 break;
             case Action::Reverse: p.reverse = c.value != 0; break;
@@ -132,13 +165,39 @@ public:
         }
     }
     bool pcm() const { return state_.engine == Engine::Pcm; }
+    bool sampled() const { return state_.engine != Engine::Amy; }
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+    bool granular() const { return state_.engine == Engine::Granular; }
+    unsigned available() const { return granular() ? grain_.available() : player_.capacity(); }
+    void grainRenderTime(uint32_t elapsed_us) {
+        state_.grain_render_max_us = std::max(state_.grain_render_max_us, elapsed_us);
+        if (grain_render_count_ < UINT32_MAX) ++grain_render_count_;
+        state_.grain_render_mean_us += (elapsed_us - state_.grain_render_mean_us) / grain_render_count_;
+    }
+#endif
 #ifdef CONFIG_SMKP4_SAMPLE_G2
     void note(uint64_t identity, uint8_t note, uint8_t velocity, int16_t bend, uint8_t channel = 0) {
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+        if (granular()) {
+            grain_.note(identity, channel, note, velocity, bend);
+            return;
+        }
+#endif
         if (velocity) player_.note(identity, note, velocity, bend, false, channel);
         else player_.off(identity);
     }
-    unsigned capacity() const { return player_.capacity(); }
-    void bend(uint64_t identity, int16_t value) { player_.bendTo(identity, value); }
+    unsigned capacity() const {
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+        if (granular()) return grain_.emitterCapacity();
+#endif
+        return player_.capacity();
+    }
+    void bend(uint64_t identity, int16_t value) {
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+        if (granular()) { grain_.bend(identity, value); return; }
+#endif
+        player_.bendTo(identity, value);
+    }
 #else
     void note(unsigned slot, uint8_t note, uint8_t velocity, int16_t bend) {
         if (velocity) player_.note(slot, note, velocity, bend);
@@ -148,12 +207,22 @@ public:
 #endif
     void panic() {
         audition_ = false;
-        player_.stop();
+        silenceVoice();
         state_.requested = state_.engine;
         if (++state_.generation == 0) ++state_.generation;
     }
-    void silenceVoice() { player_.stop(); }
-    void render(int16_t* pcm, unsigned frames) { player_.render(pcm, frames); }
+    void silenceVoice() {
+        player_.stop();
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+        grain_.panic();
+#endif
+    }
+    void render(int16_t* pcm, unsigned frames) {
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+        if (granular()) { grain_.render(pcm, frames); return; }
+#endif
+        player_.render(pcm, frames);
+    }
     void finishBlock(int16_t* pcm, unsigned frames) {
         if (fade_in_) applyRamp(pcm, frames, true);
         fade_in_ = false;
@@ -176,10 +245,52 @@ public:
         result.ratio = player_.ratio();
         result.note_identity = result.playing ? player_.identity() : 0;
         result.midi_note = result.playing ? player_.midiNote() : 0;
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+        const auto& m = grain_.metrics();
+        result.grain_fired = m.fired;
+        result.grain_dropped = m.dropped;
+        result.grain_saturated = m.saturated;
+        result.grain_clipped = m.clipped;
+        result.grains = m.active;
+        result.grain_peak = m.peak_active;
+        result.grain_pool = grain_.capacity();
+        result.grain_rms = std::sqrt(m.power);
+        result.grain_pcm_peak = m.peak;
+        result.grain_gain = m.compensation;
+        result.frozen = grain_.parameters().freeze;
+        if (granular()) {
+            result.position = grain_.scanPosition();
+            result.active_voices = m.emitters;
+            result.capacity = grain_.emitterCapacity();
+            result.playing = m.emitters != 0;
+        }
+#endif
         return result;
     }
 
 private:
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+    bool grainKnob(unsigned id, uint8_t value) {
+        auto p = grain_.parameters();
+        const float u = std::min<unsigned>(value, 127) / 127.f;
+        switch (id) {
+            case 0: p.position = u; break;
+            case 1: p.size_ms = 5.f * std::exp2(6.64385619f * u); break;
+            case 2: p.density_hz = .5f + 79.5f * u; break;
+            case 3: p.spray = u; break;
+            case 4: p.pitch_spread = 12 * u; break;
+            case 5: p.scan = value == 64 ? 0.f : 4 * u - 2; break;
+            case 6: p.stereo_spread = u; break;
+            case 7: p.window = grain::Window(std::min(2u, unsigned(value) * 3 / 128)); break;
+            default: return false;
+        }
+        grain_.parameters(p);
+        return true;
+    }
+
+    grain::Engine grain_;
+    uint32_t grain_render_count_ = 0;
+#endif
 #ifdef CONFIG_SMKP4_SAMPLE_G2
     static constexpr uint64_t kAudition = UINT64_MAX;
 #else

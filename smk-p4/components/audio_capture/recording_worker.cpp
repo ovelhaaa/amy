@@ -609,6 +609,21 @@ bool sampleConsole(const char* line, size_t size) {
     bool accepted = true;
     if (text == "engine amy") accepted = sample::request(Action::Amy);
     else if (text == "engine pcm") accepted = sample::request(Action::Pcm);
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+    else if (text == "engine granular") accepted = sample::request(Action::Granular);
+    else if (query("grain freeze ", 1, value)) accepted = sample::request(Action::GrainFreeze, uint8_t(value));
+    else if (text.substr(0, 11) == "grain knob ") {
+        const auto* end = text.data() + text.size();
+        unsigned id = 0;
+        const auto index = std::from_chars(text.data() + 11, end, id);
+        accepted = index.ec == std::errc{} && index.ptr != end && *index.ptr == ' ' && id >= 1 && id <= 8;
+        if (accepted) {
+            const auto control = std::from_chars(index.ptr + 1, end, value);
+            accepted = control.ec == std::errc{} && control.ptr == end && value <= 127 &&
+                       sample::request(Action::GrainKnob, uint8_t(value), uint8_t(id - 1));
+        }
+    }
+#endif
     else if (text == "sample play") accepted = sample::request(Action::Play);
     else if (text == "sample stop") accepted = sample::request(Action::Stop);
     else if (text == "sample fixture") accepted = requestLibrary(LibraryAction::Fixture);
@@ -665,6 +680,14 @@ bool sampleConsole(const char* line, size_t size) {
         ESP_LOGI(kTag, "SAMPLER voices=%u capacity=%u steals=%u mode=%s loop=%u",
                  s.active_voices, s.capacity, s.steals, s.parameters.vintage ? "SK" : "CLASSIC",
                  unsigned(s.parameters.loop));
+#endif
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+        ESP_LOGI(kTag, "GRAIN emitters=%u grains=%u/%u peak_grains=%u fired=%lu dropped=%lu saturated=%lu"
+                 " clip=%lu rms=%.5f peak=%.5f gain=%.3f freeze=%u render_mean_us=%.2f render_max_us=%lu",
+                 s.engine == sample::Engine::Granular ? s.active_voices : 0, s.grains, s.grain_pool, s.grain_peak,
+                 (unsigned long)s.grain_fired, (unsigned long)s.grain_dropped, (unsigned long)s.grain_saturated,
+                 (unsigned long)s.grain_clipped, s.grain_rms, s.grain_pcm_peak, s.grain_gain, s.frozen,
+                 s.grain_render_mean_us, (unsigned long)s.grain_render_max_us);
 #endif
     } else return false;
     if (!accepted) ESP_LOGW(kTag, "Sample request could not be queued");

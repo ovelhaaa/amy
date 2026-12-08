@@ -189,7 +189,7 @@ void Runtime::silence() {
 void Runtime::note(unsigned slot,uint8_t velocity) {
     const auto& v=voices_[slot];
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
-    if (router_.pcm()) {
+    if (router_.sampled()) {
 #ifdef CONFIG_SMKP4_SAMPLE_G2
         const uint64_t identity = (uint64_t(groups_[v.group].identity) << 8) | slot;
         router_.note(identity, v.pitch, velocity, v.usb ? bend_[v.channel] : 0, v.channel);
@@ -215,7 +215,7 @@ void Runtime::note(unsigned slot,uint8_t velocity) {
 void Runtime::tune(unsigned slot) {
     const auto& v=voices_[slot];
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
-    if (router_.pcm()) {
+    if (router_.sampled()) {
 #ifdef CONFIG_SMKP4_SAMPLE_G2
         router_.bend((uint64_t(groups_[v.group].identity) << 8) | slot, bend_[v.channel]);
 #else
@@ -308,7 +308,10 @@ unsigned Runtime::startGroup(NoteOrigin origin,const Command& c,uint32_t now_ms)
     unsigned group=kVoices,free=0;
     for(unsigned i=0;i<kVoices;++i){if(!voices_[i].used)++free;if(!groups_[i].used && group==kVoices)group=i;}
 #ifdef CONFIG_SMKP4_SAMPLE_G2
-    if (router_.pcm() && notes.count > router_.capacity()) free = 0;
+    if (router_.sampled() && notes.count > router_.capacity()) free = 0;
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+    if (router_.granular()) free = std::min(free, router_.available());
+#endif
 #endif
     if(free<notes.count || group==kVoices || next_group_==UINT32_MAX) {
         state_.last_result=3;
@@ -1013,7 +1016,7 @@ void Runtime::serviceEngine() {
     const bool stop = sample::stop_requested.exchange(false, std::memory_order_acq_rel);
     // Stop is an out-of-band barrier for commands already queued across tasks.
     if (stop) router_.command({sample::Action::Stop});
-    if (router_.beginBlock() || (stop && router_.pcm())) {
+    if (router_.beginBlock() || (stop && router_.sampled())) {
         // Both musical mailboxes invalidate the previous owner generation.
         silence();
         state_.generation = commands_.panic();
@@ -1241,7 +1244,7 @@ const int16_t* Runtime::render() {
 #endif
     publishOutput(OutputReason::Ready);
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
-    if (!router_.pcm())
+    if (!router_.sampled())
 #endif
     for(unsigned i=0;i<kVoices;++i)
         if(voices_[i].used && voices_[i].usb && modulation_[voices_[i].channel]) tune(i);
@@ -1249,11 +1252,17 @@ const int16_t* Runtime::render() {
     amy_execute_deltas();
     int16_t* pcm;
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
-    if (router_.pcm()) {
+    if (router_.sampled()) {
         if (commands_.generation() == state_.generation && usb_.commands.generation() == usb_generation_)
             router_.playRequested();
         pcm = sample_pcm_;
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+        const auto grain_start = router_.granular() ? musicalTimeUs() : 0;
+#endif
         router_.render(pcm, kBlockFrames);
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+        if (router_.granular()) router_.grainRenderTime(musicalTimeUs() - grain_start);
+#endif
 #ifdef CONFIG_SMKP4_SAMPLE_G2
         // Advance AMY's FX and clock during PCM, keeping its state continuous.
 #ifdef CONFIG_SMKP4_SAMPLE_SHARED_FX
