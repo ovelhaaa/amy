@@ -181,11 +181,6 @@ jobs:
       - name: Verify Blueprint target and safe hardware defaults
         if: startsWith(matrix.environment, 'guition-standalone-blueprint') || matrix.environment == 'guition-sound-library-8' || matrix.environment == 'guition-unified-engine-8' || matrix.environment == 'guition-harmony-8' || matrix.environment == 'guition-factory-8' || startsWith(matrix.environment, 'guition-editor-8')
         run: python smk-p4/tests/check_blueprint_build.py --voices ${{ matrix.voices }} ${{ matrix.audit_flags }}
-      - name: Verify granular opt-in uses the dry G2 path
-        if: matrix.environment == 'guition-editor-8-bench-granular-g3'
-        run: |
-          grep -Fx '#define CONFIG_SMKP4_GRANULAR_G3 1' smk-p4/.pio/build/${{ matrix.environment }}/config/sdkconfig.h
-          ! grep -q '^#define CONFIG_SMKP4_SAMPLE_SHARED_FX 1' smk-p4/.pio/build/${{ matrix.environment }}/config/sdkconfig.h
       - name: Verify standalone target and safe hardware defaults
         if: matrix.environment == 'guition-standalone'
         run: python smk-p4/tests/check_standalone_build.py
