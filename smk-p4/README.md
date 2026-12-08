@@ -1,3 +1,11 @@
+## P4my G3 · GRAIN
+
+O perfil seco `guition-editor-8-bench-granular-g3` habilita GRAIN a 48 kHz com
+16 grãos e quatro emitters. O console usa `sample fixture`, `engine granular`,
+`grain freeze 0|1`, `grain knob 1–8 0–127` e `engine status`. O boot abre em AMY.
+Consulte o [laboratório Native/WASM](../docs/G3_WASM_LAB.md) e o
+[roteiro de bancada](../docs/G3_HARDWARE_QUALIFICATION.md).
+
 # P4my G2 — Sampler polifônico
 
 O perfil `guition-editor-8-bench-sample-g2` habilita quatro vozes PCM, ADSR,

@@ -1,0 +1,7 @@
+# G3 · Orçamento ESP32-P4
+
+A 48 kHz e 256 frames, o prazo nominal é 5,333 ms para o pipeline completo. O perfil opt-in é `guition-editor-8-bench-granular-g3`, com quatro emitters, 16 grãos, interpolação linear por padrão e saída seca. O PCM permanece na PSRAM através do SampleStore. Estado quente e tabela de Hann cabem no objeto fixo do Audio Owner. Cada grão contém seus parâmetros preparados, com `exp2` e raízes no disparo. O inner loop usa interpolação, mistura e fase double de precisão independente do comprimento do sample. Para Wrap e Reflect, um ajuste por comparação evita `fmod()` no caminho dos grãos por frame.
+
+A tabela de benchmark Native inclui 24 casos. O relatório de equivalência cobre WASM isolado. Eles medem blocos de até 256 frames, p95/p99/máximo, ocupação média amostrada no fim dos blocos, custo dividido pela ocupação média, saturação, pico, RMS e memória. O custo por grão inclui o trabalho-base do motor. Os máximos do host estão sujeitos a escalonamento e não projetam o desempenho P4.
+
+Na placa, compare custo do renderer e do pipeline total. O console `engine status` informa tempo médio e máximo do DSP granular. Para medir PSRAM, interpolação, fase double e módulo, selecione uma fonte mono curta e uma estéreo longa, controle a ocupação e repita com a mesma região e carga de LVGL/USB. Só vale escolher um formato de fase diferente após medir precisão e custo. Não há perfil AoS/SoA alternativo, paralelização ou cache adicional de PCM nesta etapa.
