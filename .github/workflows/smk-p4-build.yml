@@ -5,7 +5,7 @@ on:
     branches: [main, feature/smk-p4-smk25-integration-0142, feature/smk-p4-arpeggiator-015, feature/smk-p4-global-tempo-0151]
     paths: ['smk-p4/**', 'smk-s3/**', 'src/**', 'shared/**', 'tests/*smk_link*', 'tests/*smk_touch_note*', '.github/workflows/smk-p4-build.yml']
   pull_request:
-    branches: [main, feature/smk-p4-harmonic-pads-019a1, codex/p4my-g0-audio-capture]
+    branches: [main, feature/smk-p4-harmonic-pads-019a1, codex/p4my-g0-audio-capture, codex/p4my-g01-recording]
     paths: ['smk-p4/**', 'smk-s3/**', 'src/**', 'shared/**', 'tests/*smk_link*', 'tests/*smk_touch_note*', '.github/workflows/smk-p4-build.yml']
   workflow_dispatch:
 
@@ -49,6 +49,31 @@ jobs:
           ./smk-p4/tests/run_sound_editor.ps1
           python smk-p4/tests/audit_patch_library.py --check
           python smk-p4/tests/summarize_polyphony.py
+  sample-g1-host:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: lvgl/lvgl
+          ref: v9.3.0
+          path: smk-p4/managed_components/lvgl__lvgl
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: PCM, WAV, contextual pickup and Audio Owner
+        shell: pwsh
+        run: |
+          ./smk-p4/tests/run_g1.ps1
+          ./smk-p4/ui-preview/run_preview.ps1 -LvglOnly
+          ./smk-p4/tests/run_g1_panel.ps1
+          ./smk-p4/tests/run_harmony.ps1
+          git worktree add --detach build/g01_baseline 19c3f668a8b16affcc199cf210dfd2eef50f6bd2
+          if ($LASTEXITCODE) { throw 'Could not create G0.1 PCM baseline' }
+          ./smk-p4/tests/run_g1_runtime.ps1 -BaselineRoot build/g01_baseline
   build:
     runs-on: ubuntu-latest
     strategy:
@@ -106,6 +131,10 @@ jobs:
             environment: guition-editor-8-bench-capture-g01
             voices: 8
             audit_flags: --sound-library --unified-engine --harmony --full-factory --sound-editor --musical --environment guition-editor-8-bench-capture-g01
+          - project: smk-p4
+            environment: guition-editor-8-bench-sample-g1
+            voices: 8
+            audit_flags: --sound-library --unified-engine --harmony --full-factory --sound-editor --musical --environment guition-editor-8-bench-sample-g1
           - project: smk-s3
             environment: esp32-s3-link
     steps:

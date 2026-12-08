@@ -49,25 +49,50 @@ int main() {
     assert(!b.patchError() && a.model().activePatch().id==128);
     assert(app.navigation().navigateTo(ScreenId::PatchBrowser));preview::pumpFrame(app);
     assert(preview::saveFramebufferPpm("build/factory010/browser.ppm"));
-    auto click=[&](const char* text){auto* button=findButtonWithLabel(app.contentObject(),text);assert(button);lv_obj_send_event(button,LV_EVENT_CLICKED,nullptr);preview::pumpFrame(app);};
+    const auto click = [&](const char* text) {
+        auto* button = findButtonWithLabel(app.contentObject(), text);
+        if (!button) std::fprintf(stderr, "Missing Factory UI button: %s\n", text);
+        assert(button);
+        lv_obj_send_event(button, LV_EVENT_CLICKED, nullptr);
+        preview::pumpFrame(app);
+    };
     for(unsigned page=0;page<44;++page)click("PAGE >");
     for(unsigned page=0;page<44;++page)click("< PAGE");
     for(const char* bank:{"JUNO A","JUNO B","AMY DX7","FAVORITES *","ALL BANKS"}){click(bank);for(unsigned page=0;page<5;++page)click("PAGE >");}
-    click("BASS");assert(a.model().browser_category==PatchCategory::Bass);
-    click("STRINGS");assert(a.model().browser_category==PatchCategory::Strings);
-    click("ALL");assert(a.model().browser_category==PatchCategory::All);
+    const auto category = [&](PatchCategory target) {
+        for (unsigned i = 0; i < unsigned(PatchCategory::Count) && a.model().browser_category != target; ++i)
+            click(">");
+        assert(a.model().browser_category == target);
+    };
+    category(PatchCategory::Bass);
+    category(PatchCategory::Strings);
+    category(PatchCategory::All);
     for(unsigned i=0;i<256;++i){a.model().toggleFavorite(i);a.model().toggleFavorite(i);}
     assert(a.model().activePatch().id==128);
-    a.model().browser_bank=1;
-    uint16_t expected=UINT16_MAX;
-    size_t count=0;const auto* catalog=UiModel::catalog(count);assert(count==256);
-    for(size_t i=0;i<count;++i)if(a.isPatchSelectable(catalog[i].id) && a.model().matchesBrowser(catalog[i])){expected=catalog[i].id;break;}
-    assert(app.navigation().navigateTo(ScreenId::Performance));preview::pumpFrame(app);
-    if(expected!=UINT16_MAX){click("NEXT >");assert(a.model().activePatch().id==128);r.apply(1);r.loadPendingPatch();publish();assert(a.model().activePatch().id==expected);}
-    a.model().browser_bank=0;
-    assert(app.navigation().navigateTo(ScreenId::PatchBrowser));preview::pumpFrame(app);
+    // Performance now opens the browser from its patch label. The filtered
+    // browser itself owns preselection and activation.
+    click("JUNO A");
+    size_t count = 0;
+    const auto* catalog = UiModel::catalog(count);
+    assert(count == 256);
+    const auto* expected = catalog;
+    while (expected != catalog + count &&
+           (!a.isPatchSelectable(expected->id) || !a.model().matchesBrowser(*expected))) ++expected;
+    assert(expected != catalog + count && expected->id != 128);
+    char row[64];
+    std::snprintf(row, sizeof row, "%03u %.18s%s", unsigned(expected->id), expected->name,
+                  a.model().isFavorite(expected->id) ? " *" : "");
+    click(row);
+    assert(a.model().activePatch().id == 128);
+    click("CARREGAR JA");
+    assert(a.model().activePatch().id == 128);
+    r.apply(1);
+    r.loadPendingPatch();
+    publish();
+    assert(a.model().activePatch().id == expected->id);
+    click("ALL BANKS");
     assert(lv_mem_test()==LV_RESULT_OK);
     assert(preview::saveFramebufferPpm("build/factory010/browser_last.ppm"));
     app.shutdown();r.end();
-    std::printf("PASS factory live adapter + LVGL9.3:14 screens,256 catalog entries,%zu admitted patches,44 pages/banks/favorites,filtered PrevNext,requested/loading/confirmed,failure/retry,Panic,unsupported rejection\n",amy::kPatchCount);
+    std::printf("PASS factory live adapter + LVGL9.3:all screens,256 catalog entries,%zu admitted patches,44 pages/banks/favorites,filtered preselection and activation,requested/loading/confirmed,failure/retry,Panic,unsupported rejection\n",amy::kPatchCount);
 }

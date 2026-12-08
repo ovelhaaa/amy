@@ -353,12 +353,13 @@ static void testTopologyConnectionsGraph() {
         const auto topo = fm::deriveTopology(algo);
         const auto graph = fm::generateLayout(topo, 576, 78);
 
-        // 1. Confirm 6 operator nodes
+        // The responsive 576 x 78 layout reserves a 52 px output column.
+        // Verify the resulting exact operator dimensions and bounds.
         for (unsigned i = 0; i < 6; ++i) {
             const unsigned op = 6 - i;
             assert(graph.nodes[i].op == op);
-            assert(graph.nodes[i].w == 54);
-            assert(graph.nodes[i].h == 24);
+            assert(graph.nodes[i].w == 74);
+            assert(graph.nodes[i].h == 30);
             assert(graph.nodes[i].x >= 0 && graph.nodes[i].x + graph.nodes[i].w <= 576);
             assert(graph.nodes[i].y >= 0 && graph.nodes[i].y + graph.nodes[i].h <= 78);
             assert(graph.nodes[i].is_carrier == topo.isCarrier(op));
@@ -399,7 +400,11 @@ static void testTopologyConnectionsGraph() {
                 for (unsigned e = 0; e < graph.edge_count; ++e) {
                     if (graph.edges[e].type == fm::EdgeType::AudioOut && graph.edges[e].src_op == c) {
                         carrier_edge_found = true;
-                        assert(graph.edges[e].point_count == 2);
+                        const auto& edge = graph.edges[e];
+                        assert(edge.point_count == 4);
+                        assert(edge.points[1].y == 76 && edge.points[2].y == 76);
+                        assert(edge.points[0].x == edge.points[1].x);
+                        assert(edge.points[2].x == edge.points[3].x);
                         break;
                     }
                 }

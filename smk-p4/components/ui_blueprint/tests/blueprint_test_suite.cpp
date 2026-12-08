@@ -360,7 +360,7 @@ void testNavigation(UiBlueprint& app) {
     assert(nav.currentScreen() == ScreenId::Performance);
     assert(nav.currentPresentationLevel() == PresentationLevel::StageMinimal);
 
-    // Visit every single screen 01..14
+    // Visit every screen, including Scenes and Patterns.
     for (uint8_t s = 0; s < static_cast<uint8_t>(ScreenId::Count); ++s) {
         const auto sid = static_cast<ScreenId>(s);
         assert(nav.navigateTo(sid));
@@ -374,7 +374,10 @@ void testNavigation(UiBlueprint& app) {
         }
     }
 
-    // Verify back() unwinds navigation history
+    // Verify back() unwinds the appended Patterns and Scenes screens.
+    assert(nav.currentScreen() == ScreenId::Patterns);
+    assert(nav.back());
+    pumpFrame(app);
     assert(nav.currentScreen() == ScreenId::Scenes);
     assert(nav.back());
     pumpFrame(app);
