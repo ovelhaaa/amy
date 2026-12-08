@@ -831,9 +831,15 @@ void testLayoutAndMemory(UiBlueprint& app) {
             if (sid == ScreenId::Performance) {
                 // StageMinimal must eliminate per-control AVAIL/PLAN badges on Performance Stage
                 assert(badge_count == 0 && "Performance StageMinimal must not show technical AVAIL/PLAN badges");
+            } else if (sid == ScreenId::Drums) {
+                assert(hasLabelWithText(app.contentObject(), "PLANNED / NAO IMPLEMENTADO"));
+            } else if (sid == ScreenId::Patterns) {
+                assert(hasLabelWithText(app.contentObject(), "SEQUENCER ENGINE UNAVAILABLE"));
             } else if (sid != ScreenId::Scenes && sid != ScreenId::Arpeggiator &&
                        sid != ScreenId::Sequencer && sid != ScreenId::Effects) {
                 // BlueprintVerbose screens must retain AVAIL/PLAN/DEMO technical status badges
+                if (!badge_count)
+                    std::fprintf(stderr, "Missing status badge on screen %u tab %u\n", unsigned(sid), t);
                 assert(badge_count >= 1 && "BlueprintVerbose screen missing technical status badges");
             }
         }
