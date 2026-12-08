@@ -650,10 +650,14 @@ void UiBlueprintPerformanceAdapter::midiKnobText(unsigned knob,char* text,unsign
     if(!size || knob>=8) return;
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
     if (sample::confirmed.engine == sample::Engine::Pcm) {
-        if (midi_view_b_) std::snprintf(text, size, "K%u  N/A", knob + 1);
-        else std::snprintf(text, size, "K%u %s | CH1 CC%u | %u", knob + 1,
-                           sample::kKnobNames[knob], knob + 21,
-                           sample::knobValue(sample::confirmed.parameters, knob));
+        const unsigned id = knob + (midi_view_b_ ? 8 : 0);
+        const auto& parameters = sample::confirmed.parameters;
+        if (sample::knobAvailable(parameters, id))
+            std::snprintf(text, size, "K%u %s | CH1 CC%u | %u", knob + 1,
+                          sample::kKnobNames[id], id + 21, sample::knobValue(parameters, id));
+        else if (id < sample::kKnobCount)
+            std::snprintf(text, size, "K%u %s | SK", knob + 1, sample::kKnobNames[id]);
+        else std::snprintf(text, size, "K%u  N/A", knob + 1);
         return;
     }
 #endif
@@ -861,7 +865,11 @@ void UiBlueprintPerformanceAdapter::serviceMidi() {
         resetMidiGesture();
     }
     contextual.sync(sample_state.generation, device, usb_generation);
+#ifdef CONFIG_SMKP4_SAMPLE_G2
+    contextual.syncMode(sample_state.parameters);
+#endif
     if (drops != midi_control_drops_) contextual.reset();
+    if (device != midi_device_generation_) sample::physical_knob_bank = '?';
 #endif
     const bool overflow=drops!=midi_control_drops_;
     if(overflow) {
@@ -947,6 +955,9 @@ void UiBlueprintPerformanceAdapter::serviceMidi() {
             midi_knob_bank_=event.controller<=28 ? 'A' : 'B';
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
         if (sample_state.engine == sample::Engine::Pcm || sample_state.transitioning) {
+            if (midi_input_->isSmk25() && !event.cable && !event.channel &&
+                event.controller >= 21 && event.controller <= 36)
+                sample::physical_knob_bank = event.controller <= 28 ? 'A' : 'B';
             unsigned id = 0;
             uint8_t output = 0;
             if (!sample_state.transitioning && midi_input_->isSmk25() &&
