@@ -13,11 +13,13 @@ ESP-IDF 5.5.2, LVGL 9.3.0 e GCC host. A unidade de áudio é 48 kHz,
 | PASS | `run_g1_panel.ps1` | LVGL host, abertura e fechamento, botões indisponíveis sem sample, revisão de catálogo, Play e Stop. |
 | PASS | `run_host.ps1` | Captura, RX simulado, exportação da G0.1, PCM e 34 testes Python. |
 | PASS | `run_usb.ps1`, `run_smk25_0142.ps1`, `tests/run_smk_link.ps1`, `run_harmony.ps1 -ReuseObjects`, `run_performance_lock_0152a.ps1` | Regressões de comunicação e performance. Os objetos C do AMY vieram da mesma baseline e foram relinkados com o Runtime G1. |
-| PASS | `run_step_sequencer_016a.ps1`, `run_step_sequencer_midi_016c.ps1`, `run_arp_015.ps1 -Runtime -BaselineRoot <worktree-G0.1>` | Regressões música/USB e determinismo PCM do Arp. |
+| PASS | `run_step_sequencer_016a.ps1`, `run_step_sequencer_midi_016c.ps1`, `run_step_sequencer_ui_016b.ps1`, `run_arp_015.ps1 -Runtime -BaselineRoot <worktree-G0.1>` | Regressões música/USB e determinismo PCM do Arp. |
 | PASS | `run_fx_tests.ps1 all` | 19 verificações, incluindo Delay sincronizado, Chorus, EQ, Reverb e persistência. |
-| PASS | `run_sound_editor.ps1 -FmOnly` | Asserções exatas de geometria atualizadas para o layout responsivo e os quatro vértices do bus de saída. Edição, Compare e Revert e teste de 32 algoritmos passaram. |
+| PASS | `run_sound_editor.ps1` e repetição `-FmOnly` | Asserções exatas de geometria atualizadas para o layout responsivo e os quatro vértices do bus de saída. Edição, Compare e Revert e teste de 32 algoritmos passaram. |
 | PASS | `run_factory_ui.ps1`, relink final dos objetos LVGL | O teste passou após migrar para o seletor de categorias, pré-seleção e Carregar Já reais. O OOM injetado no ensaio permanece coberto. |
+| PASS | `run_harmonic_pads_019a1.ps1 -Regressions` | Execução completa com manifesto PASS em checkout fixo de `5a107bdb`. Pads, Harmony, navegação/ritmo e seis suítes LVGL complementares. |
 | PASS | `run_factory_runtime.ps1` | Catálogo e 687 swaps de patch no AMY existente. Runner usa os mocks NVS e cria seu diretório de saída. |
+| PASS | `run_amy.ps1 -Voices 4`, `-Voices 6` e `-Voices 8` | Runtime AMY nas capacidades existentes. |
 | FAIL herdado | `run_amy.ps1 -Voices 8 -SoundLibrary` | `polyphony_test.cpp:82`; a mesma asserção de heap falhou na G0.1. O limite e a asserção continuam vigentes. |
 | FAIL herdado | `smk-p4/ui-preview/run_preview.ps1` | A navegação agora valida Patterns, Scenes e Diagnostics em ordem. A suíte legada continua parando na expectativa de `ENCADEAR [PLAN]`, botão ausente na implementação de Performance da G0.1. |
 | NOT RUN | Bancada com G0.1, G1 AMY, G1 PCM, troca e importação SD | Sem execução física, flash ou qualificação elétrica nesta entrega. |
