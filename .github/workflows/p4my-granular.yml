@@ -1,0 +1,41 @@
+name: P4my G3 Granular
+
+on:
+  pull_request:
+    paths: ['labs/granular/**', 'smk-p4/components/audio_capture/**', '.github/workflows/p4my-granular.yml']
+  push:
+    branches: ['codex/p4my-g3-granular']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dsp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 4.0.22
+      - name: Native and WASM
+        run: |
+          cmake -S labs/granular -B build/g3/native -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/g3/native -j 2
+          ctest --test-dir build/g3/native --output-on-failure
+          python3 labs/granular/lab.py --engine build/g3/native/grain_native fixtures build/g3/fixtures
+          python3 labs/granular/build_web.py build/g3/web --fixtures build/g3/fixtures
+          node labs/granular/equivalence.mjs build/g3/native/grain_native build/g3/web/grain.wasm build/g3/equivalence.json
+          python3 labs/granular/lab.py --engine build/g3/native/grain_native benchmark build/g3/benchmark
+      - name: ASan and UBSan
+        run: |
+          cmake -S labs/granular -B build/g3/sanitized -DCMAKE_CXX_COMPILER=clang++ -DG3_SANITIZE=ON
+          cmake --build build/g3/sanitized -j 2
+          ctest --test-dir build/g3/sanitized --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: p4my-granular-lab
+          path: |
+            build/g3/web
+            build/g3/benchmark/benchmark.json
+            build/g3/equivalence.json
