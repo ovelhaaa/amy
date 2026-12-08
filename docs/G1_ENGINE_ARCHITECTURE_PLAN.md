@@ -1,5 +1,9 @@
 # G1 — Plano de integração de engines
 
+A implementação da G1 está descrita no [roteador de engines](G1_ENGINE_ROUTER.md)
+e no [relatório de testes](G1_TEST_RESULTS.md). O plano abaixo preserva os
+contratos propostos a partir da G0.1.
+
 A G0.1 acrescenta um worker de captura e exportação com
 [perfil opt-in](G01_CODEC_BINDING.md) e [SampleStore de uma tomada](G01_SAMPLE_CAPTURE_AND_STORAGE.md).
 A unidade de trabalho do render continua sendo o bloco de 256 frames a
