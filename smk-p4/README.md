@@ -1,3 +1,12 @@
+# P4my G1 — Primeiro sampler PCM
+
+O perfil opt-in `guition-editor-8-bench-sample-g1` acrescenta reprodução
+monofônica de gravações, WAV do SD e uma fixture sintética. Os comandos
+de console e o painel SAMPLE usam o mesmo Audio Owner e a saída PCM5102.
+
+[Arquitetura](../docs/G1_ENGINE_ROUTER.md) ·
+[Qualificação física](../docs/G1_HARDWARE_QUALIFICATION.md)
+
 # P4my G0.1 — Primeira gravação PCM
 
 O perfil opt-in `guition-editor-8-bench-capture-g01` vincula o ES8311

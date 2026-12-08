@@ -6,6 +6,9 @@
 #if defined(CONFIG_SMKP4_CAPTURE_GUITION_JC4880P443C_I_W)
 #include "guition_board.h"
 #include "recording_worker.h"
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+#include "sample_panel.h"
+#endif
 #elif defined(CONFIG_SMKP4_AUDIO_CAPTURE)
 #include "capture_idf.h"
 #endif
@@ -491,6 +494,9 @@ extern "C" void app_main() {
         report(capture, "unverified_board", nullptr);
     }
 #endif
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+    if (ui_ready) smk::p4::sample::beginSamplePanel(capture_error == ESP_OK);
+#endif
     TickType_t last_report = xTaskGetTickCount();
     for (;;) {
 #ifdef CONFIG_SMKP4_CAPTURE_GUITION_JC4880P443C_I_W
@@ -499,10 +505,16 @@ extern "C" void app_main() {
         Snapshot current{};
         if(snapshots && xQueuePeek(snapshots,&current,0)==pdTRUE)
             backend.publish(current.engine,current.running && current.physical,current.render_max_us,current.render_deadlines);
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+        smk::p4::sample::confirmed = current.engine.sample_engine;
+#endif
         backend.publishMidi(usb_host.state()==smk::p4::usb::Host::State::Connected,
             usb_host.state()==smk::p4::usb::Host::State::Error,runtime.usbInput().events.load());
         if (display_ready) smk::p4::serviceDisplayTest();
         if(ui_ready) ui.service(static_cast<uint32_t>(esp_timer_get_time()/1000));
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+        if (ui_ready) smk::p4::sample::serviceSamplePanel();
+#endif
         if (xTaskGetTickCount() - last_report >= pdMS_TO_TICKS(smk::p4::config::kDiagnosticsIntervalMs)) {
             last_report = xTaskGetTickCount();
 #ifdef CONFIG_SMKP4_HARDWARE_017B_TELEMETRY

@@ -14,6 +14,7 @@ struct SdResult {
 };
 
 // A null store probes the FAT volume. Each request owns the mount and LDO.
-SdResult accessRecordingCard(const SampleStore* store);
+using SdVisit = int (*)(const char* mount, void* context);
+SdResult accessRecordingCard(const SampleStore* store, SdVisit visit = nullptr, void* context = nullptr);
 
 } // namespace smk::p4::capture

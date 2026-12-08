@@ -28,7 +28,7 @@ set(runtime_sources "amy_runtime.cpp" "self_test.cpp"
 endif()
 idf_component_register(SRCS ${runtime_sources}
     INCLUDE_DIRS "." "${AMY_SRC_DIR}"
-    REQUIRES esp_timer esp_psram esp_driver_uart
+    REQUIRES esp_timer esp_psram esp_driver_uart audio_capture
 )
 
 if(CONFIG_SMKP4_STANDALONE)

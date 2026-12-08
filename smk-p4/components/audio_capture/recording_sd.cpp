@@ -29,7 +29,7 @@ int ensureDirectory(const char* path) {
 
 } // namespace
 
-SdResult accessRecordingCard(const SampleStore* store) {
+SdResult accessRecordingCard(const SampleStore* store, SdVisit visit, void* context) {
     using namespace reference;
     SdResult result;
     sd_pwr_ctrl_ldo_config_t ldo{};
@@ -66,6 +66,7 @@ SdResult accessRecordingCard(const SampleStore* store) {
             if (!result.file_error)
                 result.file_error = exportWave(kRecordings, *store, result.number);
         }
+        if (visit && !result.file_error) result.file_error = visit(kMount, context);
         result.cleanup = esp_vfs_fat_sdcard_unmount(kMount, card);
     }
     const auto power_status = sd_pwr_ctrl_del_on_chip_ldo(power);

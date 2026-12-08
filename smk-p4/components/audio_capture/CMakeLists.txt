@@ -7,6 +7,9 @@ if(CONFIG_SMKP4_CAPTURE_GUITION_JC4880P443C_I_W)
          "sample_store.cpp" "wave_export.cpp" "es8311_control.cpp"
          "recording_sd.cpp" "recording_worker.cpp")
 endif()
+if(CONFIG_SMKP4_SAMPLE_ENGINE)
+    list(APPEND capture_sources "sample_library.cpp")
+endif()
 # The managed codec component is resolved for P4 via idf_component.yml.
 idf_component_register(SRCS ${capture_sources} INCLUDE_DIRS "."
                        REQUIRES esp_driver_i2s esp_driver_i2c

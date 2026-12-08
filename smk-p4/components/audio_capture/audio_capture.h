@@ -66,6 +66,7 @@ public:
     Error stop();
     Error reset();
     size_t read(size_t offset, int16_t* destination, size_t frames) const;
+    const int16_t* completedData() const { return state_ == State::Complete ? pcm_ : nullptr; }
     bool available() const { return source_ && source_->available(); }
     State state() const { return state_; }
     Error error() const { return error_; }

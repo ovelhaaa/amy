@@ -6,6 +6,9 @@ endif()
 if(CONFIG_SMKP4_UI_BLUEPRINT)
     list(APPEND app_sources "ui_blueprint_performance_adapter.cpp")
 endif()
+if(CONFIG_SMKP4_SAMPLE_ENGINE)
+    list(APPEND app_sources "sample_panel.cpp")
+endif()
 # ESP-IDF expands REQUIRES before sdkconfig is available. Keep dependencies
 # unconditional; only the selected application sources initialize hardware.
 idf_component_register(SRCS ${app_sources} INCLUDE_DIRS "."

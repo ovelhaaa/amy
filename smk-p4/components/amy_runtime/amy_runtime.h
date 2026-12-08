@@ -4,6 +4,9 @@
 #include "harmony.h"
 #include "juno_components.h"
 #include "performance_lock.h"
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+#include "engine_router.h"
+#endif
 #ifdef SMKP4_SOUND_EDITOR
 #include "arpeggiator.h"
 #endif
@@ -42,6 +45,9 @@ struct Snapshot {
     uint32_t bench_load_attempts=0,bench_global_panics=0,bench_usb_invalidations=0;
 #endif
     uint8_t preserve_mask=0;
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+    sample::Status sample_engine;
+#endif
 };
 // All methods except commands() are called only by the owner. No I2S/LVGL here.
 class Runtime {
@@ -117,6 +123,11 @@ private:
     float edit_instrument_levels_[kVoices]{};
 #endif
     void silence();
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+    sample::Router router_{sample::samples};
+    int16_t sample_pcm_[kBlockFrames * 2]{};
+    void serviceEngine();
+#endif
     void publishOutput(OutputReason reason) { commands_.output_context.store(outputContext(state_.generation,reason,state_.active_notes!=0),std::memory_order_release); }
     void note(unsigned slot,uint8_t velocity);
     void release(unsigned slot);
