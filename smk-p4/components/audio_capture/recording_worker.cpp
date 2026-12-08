@@ -21,6 +21,10 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#ifdef CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+#include "driver/usb_serial_jtag.h"
+#include "driver/usb_serial_jtag_vfs.h"
+#endif
 
 namespace smk::p4::capture {
 namespace {
@@ -71,6 +75,28 @@ StaticQueue_t commands_control, status_control;
 uint8_t commands_buffer[kQueueDepth * sizeof(Command)];
 uint8_t status_buffer[sizeof(Status)];
 QueueHandle_t commands = nullptr, status_queue = nullptr;
+bool console_ready = false; // Standalone control task only.
+
+bool startConsole() {
+#ifdef CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+    // ESP-IDF nonblocking VFS reads count bytes in the driver's RX ring.
+    if (!usb_serial_jtag_is_driver_installed()) {
+        usb_serial_jtag_driver_config_t config = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+        const auto error = usb_serial_jtag_driver_install(&config);
+        if (error != ESP_OK) {
+            ESP_LOGW(kTag, "USB Serial/JTAG console unavailable: %s", esp_err_to_name(error));
+            return false;
+        }
+    }
+    usb_serial_jtag_vfs_use_driver();
+#endif
+    const auto flags = fcntl(STDIN_FILENO, F_GETFL);
+    if (flags < 0 || fcntl(STDIN_FILENO, F_SETFL, flags | O_NONBLOCK) < 0) {
+        ESP_LOGW(kTag, "Capture console could not enable nonblocking input");
+        return false;
+    }
+    return true;
+}
 
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
 struct LibraryCommand { LibraryAction action; unsigned index, revision; };
@@ -475,8 +501,6 @@ esp_err_t startWorker(i2c_master_bus_handle_t bus, i2s_port_t tx_port,
     if (commands) return ESP_ERR_INVALID_STATE;
     inputs = {bus, tx_port, internal_reserve, largest_reserve};
     if (!enoughInternalMemory(inputs, kStackBytes + kTaskOverheadAllowance)) return ESP_ERR_NO_MEM;
-    const auto flags = fcntl(STDIN_FILENO, F_GETFL);
-    if (flags < 0 || fcntl(STDIN_FILENO, F_SETFL, flags | O_NONBLOCK) < 0) return ESP_FAIL;
     commands = xQueueCreateStatic(kQueueDepth, sizeof(Command), commands_buffer, &commands_control);
     status_queue = xQueueCreateStatic(1, sizeof(Status), status_buffer, &status_control);
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
@@ -491,17 +515,16 @@ esp_err_t startWorker(i2c_master_bus_handle_t bus, i2s_port_t tx_port,
 #endif
     ) {
         commands = nullptr;
-        fcntl(STDIN_FILENO, F_SETFL, flags);
         return ESP_ERR_NO_MEM;
     }
 #endif
     if (!commands || !status_queue || xTaskCreate(runWorker, "capture", kStackBytes, nullptr,
                                                   kPriority, nullptr) != pdPASS) {
         commands = nullptr;
-        fcntl(STDIN_FILENO, F_SETFL, flags);
         return ESP_ERR_NO_MEM;
     }
-    ESP_LOGI(kTag, "Console: rec status|init|start|arm <rms>|stop|cancel|discard|save|sd|"
+    console_ready = startConsole();
+    if (console_ready) ESP_LOGI(kTag, "Console: rec status|init|start|arm <rms>|stop|cancel|discard|save|sd|"
                    "length <seconds>|gain <dB>|root <MIDI note>");
     return ESP_OK;
 }
@@ -516,7 +539,7 @@ void serviceCaptureConsole() {
     static Status last;
 
     char input[32];
-    const auto size = read(STDIN_FILENO, input, sizeof(input));
+    const auto size = console_ready ? read(STDIN_FILENO, input, sizeof(input)) : 0;
     for (int i = 0; i < size; ++i) {
         const char byte = input[i];
         if (byte == '\r' || byte == '\n') {

@@ -13,7 +13,8 @@ endif()
 # The managed codec component is resolved for P4 via idf_component.yml.
 idf_component_register(SRCS ${capture_sources} INCLUDE_DIRS "."
                        REQUIRES esp_driver_i2s esp_driver_i2c
-                       PRIV_REQUIRES esp_timer heap esp_driver_gpio esp_driver_sdmmc fatfs sdmmc)
+                       PRIV_REQUIRES esp_timer heap esp_driver_gpio esp_driver_sdmmc
+                                     esp_driver_usb_serial_jtag fatfs sdmmc)
 if(CONFIG_SMKP4_AUDIO_CAPTURE)
     target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Werror)
 endif()
