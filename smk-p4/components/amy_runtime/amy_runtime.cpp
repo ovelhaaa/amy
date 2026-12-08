@@ -133,6 +133,10 @@ bool Runtime::begin(uint32_t sample_rate_hz) {
     state_.ready=true; publishOutput(OutputReason::Ready); return true;
 }
 void Runtime::end() {
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+    router_.reset();
+    state_.sample_engine = router_.status();
+#endif
     if(started_) { silence(); amy_stop(); started_=false; }
     state_.ready=false; state_.active_notes=0;
     for(auto& v:voices_) v=Voice{};
@@ -141,6 +145,9 @@ void Runtime::end() {
     commands_.panic();
 }
 void Runtime::silence() {
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+    router_.silenceVoice();
+#endif
 #ifdef SMKP4_SOUND_EDITOR
     arp_.stop();arp_identity_=0;publishArp();
     sequencer_.resetMidi();
@@ -172,6 +179,12 @@ void Runtime::silence() {
 }
 void Runtime::note(unsigned slot,uint8_t velocity) {
     const auto& v=voices_[slot];
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+    if (router_.pcm()) {
+        router_.note(slot, v.pitch, velocity, v.usb ? bend_[v.channel] : 0);
+        return;
+    }
+#endif
     auto e=amy_default_event(); e.synth=bank_*kVoices+slot+1;
     e.midi_note=v.pitch; e.velocity=velocity/127.0f; amy_add_event(&e);
 #ifdef SMKP4_SOUND_EDITOR
@@ -187,6 +200,12 @@ void Runtime::note(unsigned slot,uint8_t velocity) {
 }
 void Runtime::tune(unsigned slot) {
     const auto& v=voices_[slot];
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+    if (router_.pcm()) {
+        router_.bend(slot, bend_[v.channel]);
+        return;
+    }
+#endif
     auto e=amy_default_event(); e.synth=bank_*kVoices+slot+1;
     // AMY pitch_bend is global. Per-voice fractional note updates preserve
     // channel and Touch isolation, without retriggering velocity/envelopes.
@@ -292,6 +311,9 @@ unsigned Runtime::startGroup(NoteOrigin origin,const Command& c,uint32_t now_ms)
     return group;
 }
 void Runtime::cancelUsb() {
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+    if (router_.pcm()) router_.panic();
+#endif
 #ifdef SMKP4_SOUND_EDITOR
     cancelScene();
     arp_.stop();arp_identity_=0;publishArp();
@@ -965,6 +987,21 @@ void Runtime::serviceScene(uint32_t now_ms) {
 }
 #endif
 
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+void Runtime::serviceEngine() {
+    if (router_.beginBlock()) {
+        // Both musical mailboxes invalidate the previous owner generation.
+        silence();
+        state_.generation = commands_.panic();
+        usb_generation_ = usb_.commands.panic();
+    }
+    sample::Command command;
+    for (unsigned i = 0; i < 16 && sample::commands.pop(command); ++i)
+        router_.command(command);
+    router_.playRequested();
+}
+#endif
+
 void Runtime::apply(uint32_t now_ms) {
 #ifdef SMKP4_SOUND_EDITOR
     if(commands_.storage_requested.load(std::memory_order_acquire)) {
@@ -979,6 +1016,10 @@ void Runtime::apply(uint32_t now_ms) {
     if(state_.storage_quiet){state_.storage_quiet=false;commands_.panic();state_.generation=commands_.generation();usb_.commands.panic();usb_generation_=usb_.commands.generation();}
 #endif
     if(!state_.ready) return;
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+    if (commands_.generation() != state_.generation) router_.panic();
+    if (state_.patch_state == PatchState::Ready) serviceEngine();
+#endif
     const uint32_t generation=commands_.generation();
     if(generation!=state_.generation) {
 #ifdef SMKP4_SOUND_EDITOR
@@ -1169,11 +1210,24 @@ const int16_t* Runtime::render() {
     if(sequencer_.status().playing && commands_.generation()==state_.generation) serviceSequencer();
 #endif
     publishOutput(OutputReason::Ready);
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+    if (!router_.pcm())
+#endif
     for(unsigned i=0;i<kVoices;++i)
         if(voices_[i].used && voices_[i].usb && modulation_[voices_[i].channel]) tune(i);
     vibrato_frame_=(vibrato_frame_+kBlockFrames)%kSampleRateHz;
-    amy_execute_deltas(); amy_render(0,AMY_OSCS,0);
-    int16_t* pcm=amy_fill_buffer();
+    amy_execute_deltas();
+    int16_t* pcm;
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+    if (router_.pcm()) {
+        pcm = sample_pcm_;
+        router_.render(pcm, kBlockFrames);
+    } else
+#endif
+    {
+        amy_render(0,AMY_OSCS,0);
+        pcm = amy_fill_buffer();
+    }
 #ifdef SMKP4_UNIFIED_ENGINE
     if(amy_get_oom_count()!=state_.oom_count) { failRendering();return silent_pcm_; }
 #endif
@@ -1195,6 +1249,10 @@ const int16_t* Runtime::render() {
     tempo_.advance(kBlockFrames);
     state_.arp.tempo=tempo_.position();
     state_.sequencer.bpm=tempo_.position().bpm;
+#endif
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+    router_.finishBlock(pcm, kBlockFrames);
+    state_.sample_engine = router_.status();
 #endif
     state_.peak=peak; ++state_.blocks; state_.oom_count=amy_get_oom_count();
     return pcm;
