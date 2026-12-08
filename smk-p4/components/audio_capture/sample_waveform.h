@@ -28,4 +28,3 @@ inline void summarize(const View& view, Waveform& waveform) {
 }
 
 } // namespace smk::p4::sample
-

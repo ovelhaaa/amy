@@ -21,9 +21,9 @@ const sample::Status& block() {
     return runtime.snapshot().sample_engine;
 }
 
-void send(sample::Action action) {
+void send(sample::Action action, uint8_t value = 0) {
     sample::confirmed = runtime.snapshot().sample_engine;
-    assert(sample::request(action));
+    assert(sample::request(action, value));
 }
 
 void midi(uint8_t status, uint8_t id, uint8_t value) {
@@ -83,7 +83,11 @@ int main() {
     midi(0x80, 72, 0);
     assert(block().playing);
     midi(0xb0, 64, 0);
+#ifdef CONFIG_SMKP4_SAMPLE_G2
+    for (unsigned i=0; i<16; ++i) block();
+#else
     for (unsigned i=0; i<8; ++i) block();
+#endif
     assert(!runtime.snapshot().sample_engine.playing);
     send(sample::Action::Play);
     assert(block().playing && block().ratio == 1);
@@ -97,6 +101,46 @@ int main() {
     assert(block().playing);
     runtime.usbInput().commands.panic();
     assert(!block().playing);
+#ifdef CONFIG_SMKP4_SAMPLE_G2
+    midi(0x90, 60, 100);
+    midi(0x90, 64, 100);
+    midi(0x90, 67, 100);
+    midi(0x90, 71, 100);
+    assert(block().active_voices == 4);
+    send(sample::Action::Vintage, 1);
+    assert(block().parameters.vintage && block().active_voices == 4);
+    send(sample::Action::Loop, 1);
+    assert(block().parameters.loop == sample::LoopMode::Forward && block().active_voices == 4);
+    midi(0xe0, 127, 127);
+    assert(block().ratio > 2.0);
+    commands.pad_heartbeat_ms.store(tick);
+    pad.token = commands.nextToken();
+    pad.timestamp_ms = tick;
+    assert(commands.push(pad));
+    assert(block().steals >= 3 && runtime.snapshot().pads.pads[0].active_token == pad.token);
+    assert(sample::samples.offer({pcm.data(), uint32_t(pcm.size() / 2), 44100}));
+    assert(!block().playing && runtime.snapshot().sample_engine.sample.rate == 44100);
+    assert(!runtime.snapshot().active_notes && !runtime.snapshot().pads.pads[0].active_token);
+    runtime.commands().panic();
+    assert(!block().playing);
+    send(sample::Action::Play);
+    midi(0x90, 62, 100);
+    send(sample::Action::Stop);
+    assert(!block().playing && runtime.snapshot().active_notes == 0);
+    send(sample::Action::Play);
+    assert(block().playing);
+    arp_on.value = 1;
+    arp_on.token = commands.nextToken();
+    arp_on.timestamp_ms = tick;
+    assert(commands.push(arp_on));
+    midi(0x90, 65, 100);
+    bool heard_arp = false;
+    for (unsigned i = 0; i < 32; ++i)
+        heard_arp |= block().midi_note == 65;
+    assert(runtime.snapshot().arp.config.enabled && heard_arp);
+    runtime.commands().panic();
+    assert(!block().playing);
+#endif
     for (unsigned i=0; i<30; ++i) {
         send(sample::Action::Amy);
         assert(block().transitioning);

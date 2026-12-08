@@ -4,6 +4,9 @@
 #include <cassert>
 #include <cstring>
 #include <cstdio>
+#ifdef CONFIG_SMKP4_SAMPLE_G2
+#include <array>
+#endif
 
 using namespace smk::p4;
 namespace {
@@ -34,6 +37,13 @@ void update() {
 } // namespace
 
 bool capture::readCatalog(capture::Catalog& result) { result = catalog; return true; }
+#ifdef CONFIG_SMKP4_SAMPLE_G2
+bool capture::readWaveform(sample::Waveform& result) {
+    result.generation = 4;
+    for (auto& peak : result.peaks) peak = {-2000, 4000};
+    return true;
+}
+#endif
 bool capture::requestLibrary(capture::LibraryAction action, unsigned index, unsigned revision) {
     assert(index == 0);
     last_request = action;
@@ -44,7 +54,16 @@ bool capture::requestLibrary(capture::LibraryAction action, unsigned index, unsi
 
 int main() {
     lv_init();
-    assert(lv_display_create(800, 480));
+    auto* display = lv_display_create(800, 480);
+    assert(display);
+#ifdef CONFIG_SMKP4_SAMPLE_G2
+    static std::array<uint16_t, 800 * 480> framebuffer;
+    lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
+    lv_display_set_buffers(display, framebuffer.data(), nullptr, sizeof(framebuffer), LV_DISPLAY_RENDER_MODE_DIRECT);
+    lv_display_set_flush_cb(display, [](lv_display_t* d, const lv_area_t*, uint8_t*) {
+        lv_display_flush_ready(d);
+    });
+#endif
     sample::beginSamplePanel(true);
     press("SAMPLE");
     update();
@@ -57,6 +76,7 @@ int main() {
     catalog.checked = catalog.available = true;
     std::strcpy(catalog.files[0].name, "bench.wav");
     sample::confirmed.sample.frames = 24000;
+    sample::confirmed.sample.generation = 4;
     sample::confirmed.sample.rate = 48000;
     std::strcpy(sample::confirmed.sample.name, "bench.wav");
     update();
@@ -64,6 +84,18 @@ int main() {
     assert(!lv_obj_has_state(button("Carregar"), LV_STATE_DISABLED));
     press("Carregar");
     assert(requests == 2 && last_request == capture::LibraryAction::Load && requested_revision == 2);
+#ifdef CONFIG_SMKP4_SAMPLE_G2
+    assert(buttonLabel(lv_layer_top(), "Loop Start"));
+    assert(buttonLabel(lv_layer_top(), "Loop End"));
+    static auto selected = framebuffer;
+    sample::confirmed.sample.generation = 5; // A delayed PIX summary from generation 4 must disappear.
+    update();
+    unsigned changed_pixels = 0;
+    for (unsigned row = 205; row < 270; ++row)
+        for (unsigned column = 55; column < 720; ++column)
+            changed_pixels += selected[row * 800 + column] != framebuffer[row * 800 + column];
+    assert(changed_pixels > 100);
+#endif
     press("Play");
     press("Stop");
     sample::Command command{};

@@ -68,12 +68,26 @@ jobs:
         shell: pwsh
         run: |
           ./smk-p4/tests/run_g1.ps1
+          ./smk-p4/tests/run_g2.ps1 -Sanitize
           ./smk-p4/ui-preview/run_preview.ps1 -LvglOnly
           ./smk-p4/tests/run_g1_panel.ps1
+          ./smk-p4/tests/run_g1_panel.ps1 -G2
           ./smk-p4/tests/run_harmony.ps1
           git worktree add --detach build/g01_baseline 19c3f668a8b16affcc199cf210dfd2eef50f6bd2
           if ($LASTEXITCODE) { throw 'Could not create G0.1 PCM baseline' }
           ./smk-p4/tests/run_g1_runtime.ps1 -BaselineRoot build/g01_baseline
+          git worktree add --detach build/g1_baseline ddc61495360f883a3ff347b09276573fd6cb7047
+          if ($LASTEXITCODE) { throw 'Could not create G1 PCM baseline' }
+          ./smk-p4/tests/run_g1_runtime.ps1 -G2 -BaselineRoot build/g1_baseline
+          ./smk-p4/tests/run_g1_runtime.ps1 -G2 -SharedFx
+      - uses: actions/upload-artifact@v4
+        with:
+          name: p4my-g2-wav-fixtures
+          path: |
+            build/g2/fixtures/*.wav
+            build/g2-fx/fixtures/*.wav
+            docs/G2_TEST_RESULTS.md
+          if-no-files-found: error
   build:
     runs-on: ubuntu-latest
     strategy:
@@ -135,6 +149,14 @@ jobs:
             environment: guition-editor-8-bench-sample-g1
             voices: 8
             audit_flags: --sound-library --unified-engine --harmony --full-factory --sound-editor --musical --environment guition-editor-8-bench-sample-g1
+          - project: smk-p4
+            environment: guition-editor-8-bench-sample-g2
+            voices: 8
+            audit_flags: --sound-library --unified-engine --harmony --full-factory --sound-editor --musical --environment guition-editor-8-bench-sample-g2
+          - project: smk-p4
+            environment: guition-editor-8-bench-sample-g2-fx
+            voices: 8
+            audit_flags: --sound-library --unified-engine --harmony --full-factory --sound-editor --musical --environment guition-editor-8-bench-sample-g2-fx
           - project: smk-s3
             environment: esp32-s3-link
     steps:

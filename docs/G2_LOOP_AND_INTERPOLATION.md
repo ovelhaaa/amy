@@ -1,0 +1,9 @@
+# G2 · Leitura PCM e loops
+
+Start e End aplicam offsets de 0–127 aos frames da região da fonte. Loop Start e Loop End são relativos ao trim. Internamente os intervalos são semiabertos e um frame é sempre válido. O leitor linear e o Hermite cúbico de quatro pontos limitam todos os acessos às bordas. O cúbico limita overshoot à faixa PCM. A fase dobra ao inverter em ping-pong. Steps que atravessam vários comprimentos usam resto, com custo limitado.
+
+Gate toca até Note Off e encerra com o envelope ou ao alcançar a borda. One-shot ignora Note Off. Forward Loop volta ao ponto inicial do loop e Ping-pong inverte a direção. Reverse muda o sentido inicial. Os dois loops respeitam release. Play de inspeção toca a região à taxa nativa até a borda, com a direção selecionada. O som termina com uma rampa curta quando a borda é atingida. Regiões que duram apenas um frame de saída usam um impulso atenuado com fade.
+
+Forward Loop aplica crossfade linear simétrico em 0–50 ms, limitado à metade da distância útil. O cursor salta sobre a parte já sobreposta e preserva o excedente. O blend é convexo, mantendo ganho unitário em segmentos correlacionados. Ping-pong compartilha a mesma amostra de retorno e mantém continuidade de amplitude. A mudança de sinal da derivada pode ser audível em regiões curtas. Equal-power foi considerado e dispensado nesta etapa para evitar reforço em segmentos correlacionados.
+
+A interpolação cúbica não é um filtro de antialiasing. Classic mantém transposição direta. SK pode suavizar o material virtual com três taps antes da decimação e um polo depois da leitura. Trata-se de um filtro econômico que reduz componentes em parte da banda e preserva uma variante áspera. Prefiltragem dedicada para Classic ou representações adicionais em PSRAM dependem de medição na placa.
