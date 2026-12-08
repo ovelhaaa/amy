@@ -1,3 +1,19 @@
+# P4my G2 — Sampler polifônico
+
+O perfil `guition-editor-8-bench-sample-g2` habilita quatro vozes PCM, ADSR,
+loops, editor SAMPLE e CLASSIC/SK. A variante
+`guition-editor-8-bench-sample-g2-fx` encaminha PCM aos efeitos do AMY.
+
+~~~powershell
+pio run -d smk-p4 -e guition-editor-8-bench-sample-g2
+./smk-p4/tests/run_g2.ps1 -Sanitize
+~~~
+
+Veja a [arquitetura](../docs/G2_POLYPHONIC_ENGINE.md), os [testes e WAVs de
+referência](../docs/G2_TEST_RESULTS.md) e a [qualificação da
+Guition](../docs/G2_HARDWARE_QUALIFICATION.md).
+
+
 # P4my G1 — Primeiro sampler PCM
 
 O perfil opt-in `guition-editor-8-bench-sample-g1` acrescenta reprodução

@@ -102,6 +102,11 @@ constexpr unsigned kAmyVoices = kVoices * kPatchCount;
 #endif
 constexpr unsigned kSynthCount = kAmyVoices + 1; // Instrument ID zero is reserved.
 constexpr unsigned kOscillators = kAmyVoices * kOscillatorsPerVoice;
+#ifdef CONFIG_SMKP4_SAMPLE_SHARED_FX
+constexpr unsigned kRuntimeOscillators = kOscillators + 2;
+#else
+constexpr unsigned kRuntimeOscillators = kOscillators;
+#endif
 // Bound simultaneous Touch retriggers, USB per-channel tuning and the next
 // vibrato update, plus a full-bank safety command. Both producer service budgets are32; USB storage may hold64.
 // A Touch retrigger emits Off+On (four fields/osc). At least one slot belongs

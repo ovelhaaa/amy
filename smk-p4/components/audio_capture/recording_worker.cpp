@@ -21,6 +21,10 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#ifdef CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+#include "driver/usb_serial_jtag.h"
+#include "driver/usb_serial_jtag_vfs.h"
+#endif
 
 namespace smk::p4::capture {
 namespace {
@@ -71,11 +75,39 @@ StaticQueue_t commands_control, status_control;
 uint8_t commands_buffer[kQueueDepth * sizeof(Command)];
 uint8_t status_buffer[sizeof(Status)];
 QueueHandle_t commands = nullptr, status_queue = nullptr;
+bool console_ready = false; // Standalone control task only.
+
+bool startConsole() {
+#ifdef CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+    // ESP-IDF nonblocking VFS reads count bytes in the driver's RX ring.
+    if (!usb_serial_jtag_is_driver_installed()) {
+        usb_serial_jtag_driver_config_t config = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+        const auto error = usb_serial_jtag_driver_install(&config);
+        if (error != ESP_OK) {
+            ESP_LOGW(kTag, "USB Serial/JTAG console unavailable: %s", esp_err_to_name(error));
+            return false;
+        }
+    }
+    usb_serial_jtag_vfs_use_driver();
+#endif
+    const auto flags = fcntl(STDIN_FILENO, F_GETFL);
+    if (flags < 0 || fcntl(STDIN_FILENO, F_SETFL, flags | O_NONBLOCK) < 0) {
+        ESP_LOGW(kTag, "Capture console could not enable nonblocking input");
+        return false;
+    }
+    return true;
+}
 
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
 struct LibraryCommand { LibraryAction action; unsigned index, revision; };
 StaticQueue_t library_control, catalog_control;
 uint8_t library_buffer[kQueueDepth * sizeof(LibraryCommand)], catalog_buffer[sizeof(Catalog)];
+#ifdef CONFIG_SMKP4_SAMPLE_G2
+StaticQueue_t waveform_control;
+uint8_t waveform_buffer[sizeof(sample::Waveform)];
+QueueHandle_t waveform_queue;
+sample::Waveform waveform_work; // Capture worker only.
+#endif
 QueueHandle_t library_queue = nullptr, catalog_queue = nullptr;
 #endif
 
@@ -361,7 +393,16 @@ void Worker::library(LibraryCommand command) {
             break;
         }
     }
-    if (publish_view && !bank.offer(view, owned ? freeSample : nullptr)) error = EBUSY;
+    if (publish_view) {
+#ifdef CONFIG_SMKP4_SAMPLE_G2
+        sample::summarize(view, waveform_work);
+        if (bank.offer(view, owned ? freeSample : nullptr, &waveform_work.generation))
+            xQueueOverwrite(waveform_queue, &waveform_work);
+        else error = EBUSY;
+#else
+        if (!bank.offer(view, owned ? freeSample : nullptr)) error = EBUSY;
+#endif
+    }
     if (error && owned && view.pcm) freeSample(view.pcm);
     catalog_.error = error;
     catalog_.operation_us = clockUs() - started_us;
@@ -460,26 +501,30 @@ esp_err_t startWorker(i2c_master_bus_handle_t bus, i2s_port_t tx_port,
     if (commands) return ESP_ERR_INVALID_STATE;
     inputs = {bus, tx_port, internal_reserve, largest_reserve};
     if (!enoughInternalMemory(inputs, kStackBytes + kTaskOverheadAllowance)) return ESP_ERR_NO_MEM;
-    const auto flags = fcntl(STDIN_FILENO, F_GETFL);
-    if (flags < 0 || fcntl(STDIN_FILENO, F_SETFL, flags | O_NONBLOCK) < 0) return ESP_FAIL;
     commands = xQueueCreateStatic(kQueueDepth, sizeof(Command), commands_buffer, &commands_control);
     status_queue = xQueueCreateStatic(1, sizeof(Status), status_buffer, &status_control);
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
     library_queue = xQueueCreateStatic(kQueueDepth, sizeof(LibraryCommand), library_buffer, &library_control);
     catalog_queue = xQueueCreateStatic(1, sizeof(Catalog), catalog_buffer, &catalog_control);
-    if (!library_queue || !catalog_queue) {
+#ifdef CONFIG_SMKP4_SAMPLE_G2
+    waveform_queue = xQueueCreateStatic(1, sizeof(sample::Waveform), waveform_buffer, &waveform_control);
+#endif
+    if (!library_queue || !catalog_queue
+#ifdef CONFIG_SMKP4_SAMPLE_G2
+        || !waveform_queue
+#endif
+    ) {
         commands = nullptr;
-        fcntl(STDIN_FILENO, F_SETFL, flags);
         return ESP_ERR_NO_MEM;
     }
 #endif
     if (!commands || !status_queue || xTaskCreate(runWorker, "capture", kStackBytes, nullptr,
                                                   kPriority, nullptr) != pdPASS) {
         commands = nullptr;
-        fcntl(STDIN_FILENO, F_SETFL, flags);
         return ESP_ERR_NO_MEM;
     }
-    ESP_LOGI(kTag, "Console: rec status|init|start|arm <rms>|stop|cancel|discard|save|sd|"
+    console_ready = startConsole();
+    if (console_ready) ESP_LOGI(kTag, "Console: rec status|init|start|arm <rms>|stop|cancel|discard|save|sd|"
                    "length <seconds>|gain <dB>|root <MIDI note>");
     return ESP_OK;
 }
@@ -494,7 +539,7 @@ void serviceCaptureConsole() {
     static Status last;
 
     char input[32];
-    const auto size = read(STDIN_FILENO, input, sizeof(input));
+    const auto size = console_ready ? read(STDIN_FILENO, input, sizeof(input)) : 0;
     for (int i = 0; i < size; ++i) {
         const char byte = input[i];
         if (byte == '\r' || byte == '\n') {
@@ -544,6 +589,12 @@ bool readCatalog(Catalog& catalog) {
     return commands && catalog_queue && xQueuePeek(catalog_queue, &catalog, 0) == pdTRUE;
 }
 
+#ifdef CONFIG_SMKP4_SAMPLE_G2
+bool readWaveform(sample::Waveform& waveform) {
+    return commands && waveform_queue && xQueuePeek(waveform_queue, &waveform, 0) == pdTRUE;
+}
+#endif
+
 bool sampleConsole(const char* line, size_t size) {
     using sample::Action;
     std::string_view text(line, size);
@@ -568,6 +619,26 @@ bool sampleConsole(const char* line, size_t size) {
     else if (query("sample reverse ", 1, value)) accepted = sample::request(Action::Reverse, uint8_t(value));
     else if (query("sample root ", 127, value)) accepted = sample::request(Action::Root, uint8_t(value));
     else if (query("sample gate ", 1, value)) accepted = sample::request(Action::Gate, uint8_t(value));
+#ifdef CONFIG_SMKP4_SAMPLE_G2
+    else if (query("sample loop ", 2, value)) accepted = sample::request(Action::Loop, uint8_t(value));
+    else if (query("sample sk ", 1, value)) accepted = sample::request(Action::Vintage, uint8_t(value));
+    else if (query("sample cubic ", 1, value)) accepted = sample::request(Action::Cubic, uint8_t(value));
+    else if (query("sample curve ", 1, value)) accepted = sample::request(Action::Curve, uint8_t(value));
+    else if (query("sample dither ", 1, value)) accepted = sample::request(Action::Dither, uint8_t(value));
+    else if (query("sample saturation ", 1, value)) accepted = sample::request(Action::Saturation, uint8_t(value));
+    else if (text.substr(0, 12) == "sample knob ") {
+        const auto* end = text.data() + text.size();
+        unsigned id = 0;
+        const auto index = std::from_chars(text.data() + 12, end, id);
+        accepted = index.ec == std::errc{} && index.ptr != end && *index.ptr == ' ' &&
+                   id >= 1 && id <= 16;
+        if (accepted) {
+            const auto control = std::from_chars(index.ptr + 1, end, value);
+            accepted = control.ec == std::errc{} && control.ptr == end && value <= 127 &&
+                       sample::request(Action::Knob, uint8_t(value), uint8_t(id - 1));
+        }
+    }
+#endif
     else if (text == "sample list") accepted = requestLibrary(LibraryAction::List);
     else if (text == "sample files") {
         if (readCatalog(current)) {
@@ -582,14 +653,19 @@ bool sampleConsole(const char* line, size_t size) {
         const auto& s = sample::confirmed;
         ESP_LOGI(kTag, "ENGINE active=%u requested=%u generation=%lu transition=%u playing=%u"
                  " name=%s id=%lu sample_generation=%lu channels=%u root=%u frames=%lu rate=%lu"
-                 " position=%.2f ratio=%.5f voice_slot=%u note=%u refs=%u bytes=%lu rejected=%lu dropped=%u",
+                 " position=%.2f ratio=%.5f voice_identity=%llu note=%u refs=%u bytes=%lu rejected=%lu dropped=%u",
                  unsigned(s.engine), unsigned(s.requested), (unsigned long)s.generation,
                  s.transitioning, s.playing, s.sample.name, (unsigned long)s.sample.id,
                  (unsigned long)s.sample.generation, s.sample.channels, s.parameters.root,
                  (unsigned long)s.sample.frames, (unsigned long)s.sample.rate, s.position,
-                 s.ratio, s.note_identity, unsigned(s.midi_note), sample::samples.references(),
+                 s.ratio, (unsigned long long)s.note_identity, unsigned(s.midi_note), sample::samples.references(),
                  (unsigned long)(s.sample.frames * s.sample.channels * 2),
                  (unsigned long)s.rejected, sample::command_drops);
+#ifdef CONFIG_SMKP4_SAMPLE_G2
+        ESP_LOGI(kTag, "SAMPLER voices=%u capacity=%u steals=%u mode=%s loop=%u",
+                 s.active_voices, s.capacity, s.steals, s.parameters.vintage ? "SK" : "CLASSIC",
+                 unsigned(s.parameters.loop));
+#endif
     } else return false;
     if (!accepted) ESP_LOGW(kTag, "Sample request could not be queued");
     return true;

@@ -24,8 +24,8 @@ public:
 
 
         if(backend.isDemoMode()) {
-            createLabel(parent,"DEMO / PREVIEW",8,226,784,&lv_font_montserrat_14,palette::kTextSecondary);
-            createStepGrid(parent,backend,nav,StepGridKind::ArpPreview,8,260,784,104);
+            createLabel(parent,"DEMO / PREVIEW",8,282,620,&lv_font_montserrat_14,palette::kTextSecondary);
+            createStepGrid(parent,backend,nav,StepGridKind::ArpPreview,8,308,620,80);
             return true;
         }
 

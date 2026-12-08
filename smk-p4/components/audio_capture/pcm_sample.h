@@ -1,4 +1,7 @@
 #pragma once
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -28,7 +31,7 @@ struct View {
 class Samples {
 public:
     using Free = void (*)(const int16_t*);
-    bool offer(View view, Free release = nullptr) {
+    bool offer(View view, Free release = nullptr, uint32_t* generation = nullptr) {
         for (unsigned i = 0; i < 3; ++i) {
             auto& slot = slots_[i];
             if (slot.state.load(std::memory_order_acquire) != FreeSlot) continue;
@@ -41,6 +44,7 @@ public:
             slot.state.store(Occupied, std::memory_order_relaxed);
             const auto old = pending_.exchange(i + 1, std::memory_order_acq_rel);
             if (old) slots_[old - 1].state.store(Returned, std::memory_order_release);
+            if (generation) *generation = view.generation;
             return true;
         }
         return false;
@@ -90,10 +94,18 @@ private:
 };
 static_assert(std::atomic<unsigned>::is_always_lock_free);
 
+enum class LoopMode : uint8_t { Off, Forward, PingPong };
+
 struct Parameters {
     uint8_t start = 0, end = 127, pitch = 64, root = 60;
     uint8_t attack = 0, release = 15, pan = 64, gain = 100;
     bool reverse = false, one_shot = false;
+#ifdef CONFIG_SMKP4_SAMPLE_G2
+    uint8_t loop_start = 0, loop_end = 127, decay = 12, sustain = 110, crossfade = 25;
+    uint8_t bits = 42, rate = 91, tone = 48;
+    LoopMode loop = LoopMode::Off;
+    bool curved = false, cubic = false, vintage = false, dither = false, saturation = false;
+#endif
 };
 
 class Player {
@@ -244,7 +256,8 @@ private:
 };
 
 enum class Engine : uint8_t { Amy, Pcm };
-enum class Action : uint8_t { Amy, Pcm, Play, Stop, Reverse, Root, Knob, Gate };
+enum class Action : uint8_t { Amy, Pcm, Play, Stop, Reverse, Root, Knob, Gate,
+                              Loop, Vintage, Cubic, Curve, Dither, Saturation, Playback };
 struct Command { Action action; uint8_t id = 0, value = 0; uint32_t generation = 0; };
 struct Status {
     Engine engine = Engine::Amy, requested = Engine::Amy;
@@ -252,7 +265,12 @@ struct Status {
     Parameters parameters;
     uint32_t generation = 1, rejected = 0;
     bool transitioning = false, playing = false;
+#ifdef CONFIG_SMKP4_SAMPLE_G2
+    uint64_t note_identity = 0;
+    unsigned active_voices = 0, capacity = 0, steals = 0;
+#else
     unsigned note_identity = 0;
+#endif
     uint8_t midi_note = 0;
     double position = 0, ratio = 1;
 };

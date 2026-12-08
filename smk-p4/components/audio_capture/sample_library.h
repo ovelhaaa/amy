@@ -1,5 +1,8 @@
 #pragma once
 #include "pcm_sample.h"
+#ifdef CONFIG_SMKP4_SAMPLE_G2
+#include "sample_waveform.h"
+#endif
 
 namespace smk::p4::capture {
 
@@ -18,6 +21,9 @@ struct Catalog {
 enum class LibraryAction : uint8_t { List, Load, Recording, Fixture, Unload };
 bool requestLibrary(LibraryAction action, unsigned index = 0, unsigned revision = 0);
 bool readCatalog(Catalog& catalog);
+#ifdef CONFIG_SMKP4_SAMPLE_G2
+bool readWaveform(sample::Waveform& waveform);
+#endif
 bool sampleConsole(const char* line, size_t size);
 
 int listSamples(const char* mount, Catalog& catalog);

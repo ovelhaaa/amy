@@ -1,0 +1,9 @@
+# G2 · Experimento de FX compartilhados
+
+O perfil `guition-editor-8-bench-sample-g2-fx` habilita `CONFIG_SMKP4_SAMPLE_SHARED_FX`. O caminho é sampler PCM16 estéreo → `amy_set_external_input_buffer` → `AUDIO_EXT0/1` → bus 0 do AMY → EQ, Chorus, Delay, Reverb e dinâmica de saída → master P4my → PCM5102. O dry do sampler não é somado em paralelo.
+
+A inicialização reserva uma entrada na tabela de vozes e dois osciladores, sem novo instrumento MIDI. A reserva ocupa a última posição de cada metade do espaço de osciladores porque o alocador do AMY inicia alternadamente na primeira e na segunda metades. O caminho G2 seco conserva o orçamento original. A conversão Q15 para o formato interno e o pan L/R são feitos no AMY. O master P4my é aplicado uma vez. O sampler experimental usa amplitude unitária nos osciladores externos e a escala de referência do bus AMY. Clipping, limiter e RMS devem ser comparados considerando essa diferença de ganho. O tempo de Delay continua vindo do BPM global.
+
+Na G2 seca, enquanto PCM está ativo, a saída AMY é descartada depois de avançar o relógio e os efeitos. Isso evita congelar caudas. Voltar para AMY usa a rampa existente e mantém os parâmetros dos FX. No perfil compartilhado, o bus continua audível e carrega as caudas enquanto muda a fonte. Panic encerra vozes e latches, e os efeitos podem continuar decaindo. O restart do runtime limpa a sessão. O reset imediato das linhas foi descartado para evitar um corte audível e uma limpeza extensa no Audio Owner.
+
+O ensaio host compara os canais com FX em bypass, injeta silêncio, impulso, senoide e ruído, mede a cauda e testa a recuperação. A API existente é suficiente para a variante opt-in. Um hook pré-FX fica como alternativa se as alocações ou o custo do adaptador se revelarem inadequados na placa. Nenhuma alteração em `src/` é necessária para o experimento.

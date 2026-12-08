@@ -23,8 +23,9 @@ def main():
     args = parser.parse_args()
     project = Path(__file__).resolve().parents[1]
     environment = "guition-standalone-blueprint" + (f"-{args.voices}" if args.voices != 4 else "")
+    stage_suffix = r"-(capture-g01?|sample-g[12](?:-fx)?)$"
     if args.environment:
-        profile = re.sub(r"-(capture-g01?|sample-g1)$", "", args.environment)
+        profile = re.sub(stage_suffix, "", args.environment)
         require(profile in {"guition-editor-8", "guition-editor-8-bench", "guition-factory-8", "guition-factory-8-bench", "guition-harmony-8", "guition-harmony-8-bench", "guition-unified-engine-8-bench", "guition-unified-engine-8", "guition-sound-library-8-bench", "guition-sound-library-8", "guition-standalone-blueprint", "guition-standalone-blueprint-6", "guition-standalone-blueprint-8", "guition-standalone-blueprint-6-bench", "guition-standalone-blueprint-8-bench"}, "unknown environment")
         environment = args.environment
     build = project / ".pio/build" / environment
@@ -36,8 +37,14 @@ def main():
     require((defines.get("CONFIG_SMKP4_UNIFIED_ENGINE")=="1")==args.unified_engine, "effective unified engine profile")
     require(defines.get("CONFIG_SMKP4_AMY_VOICES") == str(args.voices), "compiled polyphony differs from selected profile")
     require((defines.get("CONFIG_SMKP4_HARDWARE_017B_TELEMETRY") == "1") ==
-            (re.sub(r"-(capture-g01?|sample-g1)$", "", environment) == "guition-editor-8-bench"), "0.17B bench-only telemetry")
-    sample_enabled = environment.endswith("-sample-g1")
+            (re.sub(stage_suffix, "", environment) == "guition-editor-8-bench"), "0.17B bench-only telemetry")
+    shared_fx = environment.endswith("-sample-g2-fx")
+    g2 = shared_fx or environment.endswith("-sample-g2")
+    sample_enabled = g2 or environment.endswith("-sample-g1")
+    require((defines.get("CONFIG_SMKP4_SAMPLE_G2") == "1") == g2, "G2 sampler gate")
+    require((defines.get("CONFIG_SMKP4_SAMPLE_SHARED_FX") == "1") == shared_fx, "G2 shared FX gate")
+    if g2:
+        require(defines.get("CONFIG_SMKP4_SAMPLE_VOICES") == "4", "default G2 capacity")
     capture_bound = environment.endswith("-capture-g01") or sample_enabled
     require((defines.get("CONFIG_SMKP4_SAMPLE_ENGINE") == "1") == sample_enabled, "G1 sampler gate")
     capture_enabled = environment.endswith("-capture-g0") or capture_bound
@@ -83,6 +90,7 @@ def main():
     for marker in (b"CAPTURE state=", b"CAPTURE_SAVED"):
         require((marker in firmware) == capture_bound, "G0.1 serial diagnostics gate: " + marker.decode())
     require((b"ENGINE active=" in firmware) == sample_enabled, "G1 serial diagnostics gate")
+    require((b"SAMPLER voices=" in firmware) == g2, "G2 PCM diagnostics gate")
     if args.sound_editor:
         require(args.full_factory and args.harmony and args.unified_engine and args.voices==8, "editor requires qualified factory baseline")
         require(b"SMK-P4 PERFORMANCE 0.15" in (build / "firmware.bin").read_bytes(), "missing 0.15 firmware identity")

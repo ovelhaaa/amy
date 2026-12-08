@@ -10,6 +10,7 @@ void probe_realtime(bool);
 uint32_t probe_live();
 size_t probe_bytes();
 size_t probe_peak_bytes();
+size_t probe_allocation_bytes(const void*);
 extern int next_delta_block;
 void probe_fail_nth(size_t,unsigned);
 bool probe_failure_consumed();
@@ -79,7 +80,31 @@ int main() {
     assert(boot_oscs==kOscillators);
     assert(delta_num_free()>=static_cast<int>(kDeltaReserve));
     std::printf("MEM voices=%u oscs=%u runtime_size=%zu live_bytes=%zu peak_bytes=%zu live_allocs=%u delta_blocks=%d delta_size=%zu\n",kVoices,kOscillators,sizeof(r),probe_bytes()-bytes,probe_peak_bytes(),probe_live()-live,next_delta_block,sizeof(struct delta));
-    if(kPatchCount>2) assert(probe_peak_bytes()-bytes<=kLibraryEngineHeapBudgetBytes);
+    if (kPatchCount > 2) {
+        // Windows tracks all caps in a single heap. P4 reserves these specific
+        // persistent delay allocations in PSRAM before loading the preset banks.
+        const auto& bus = *amy_global.bus[0];
+        const auto& reverb = *bus.reverb.rev;
+        const void* buffers[]{
+            bus.echo.echo_delay_lines[0], bus.echo.echo_delay_lines[1],
+            bus.chorus.chorus_delay_lines[0], bus.chorus.chorus_delay_lines[1],
+            bus.chorus.delay_mod,
+            reverb.delay_1, reverb.delay_2, reverb.delay_3, reverb.delay_4,
+            reverb.ref_1, reverb.ref_2, reverb.ref_3,
+            reverb.ref_4, reverb.ref_5, reverb.ref_6
+        };
+        size_t external = 0;
+        for (const auto* buffer : buffers) {
+            const auto allocation = probe_allocation_bytes(buffer);
+            assert(allocation);
+            external += allocation;
+        }
+        const auto peak = probe_peak_bytes() - bytes;
+        assert(peak >= external);
+        std::printf("MEM host_peak=%zu p4_delay_allocations=%zu engine_peak=%zu budget=%zu\n",
+                    peak, external, peak - external, kLibraryEngineHeapBudgetBytes);
+        assert(peak - external <= kLibraryEngineHeapBudgetBytes);
+    }
     probe_realtime(true);
 #ifdef SMKP4_SOUND_LIBRARY
     // Captured workload needed at least57 slots. Preserve every command, but
