@@ -1,3 +1,9 @@
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+#include "sample_midi.h"
+#endif
 #include "ui_blueprint_performance_adapter.h"
 #include "performance_factory_routes.h"
 #include <cmath>
@@ -642,6 +648,15 @@ void UiBlueprintPerformanceAdapter::resetPickup(const char* id) {
 
 void UiBlueprintPerformanceAdapter::midiKnobText(unsigned knob,char* text,unsigned size) const {
     if(!size || knob>=8) return;
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+    if (sample::confirmed.engine == sample::Engine::Pcm) {
+        if (midi_view_b_) std::snprintf(text, size, "K%u  N/A", knob + 1);
+        else std::snprintf(text, size, "K%u %s | CH1 CC%u | %u", knob + 1,
+                           sample::kKnobNames[knob], knob + 21,
+                           sample::knobValue(sample::confirmed.parameters, knob));
+        return;
+    }
+#endif
     if(midi_legacy_ && midi_view_b_) knob+=8;
     const char* id=midiDestination(knob);
     const auto* desc=id?ParameterRegistry::findById(id):nullptr;
@@ -836,6 +851,18 @@ void UiBlueprintPerformanceAdapter::serviceMidi() {
     const auto owner=backend_.editGeneration();
     const auto usb_generation=midi_input_->commands.generation();
     const auto drops=midi_input_->controlDrops();
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+    static sample::ContextualMidi contextual;
+    static uint32_t last_engine_generation = 0;
+    const auto& sample_state = sample::confirmed;
+    if (last_engine_generation != sample_state.generation) {
+        last_engine_generation = sample_state.generation;
+        resetPickup();
+        resetMidiGesture();
+    }
+    contextual.sync(sample_state.generation, device, usb_generation);
+    if (drops != midi_control_drops_) contextual.reset();
+#endif
     const bool overflow=drops!=midi_control_drops_;
     if(overflow) {
         resetMidiGesture();
@@ -918,6 +945,18 @@ void UiBlueprintPerformanceAdapter::serviceMidi() {
         if(midi_legacy_ && midi_input_->isSmk25() && event.channel==0 &&
            event.controller>=21 && event.controller<=36)
             midi_knob_bank_=event.controller<=28 ? 'A' : 'B';
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+        if (sample_state.engine == sample::Engine::Pcm || sample_state.transitioning) {
+            unsigned id = 0;
+            uint8_t output = 0;
+            if (!sample_state.transitioning && midi_input_->isSmk25() &&
+                contextual.map(event.cable, event.channel, event.controller, event.value,
+                               sample_state.parameters, id, output) &&
+                !sample::request(sample::Action::Knob, output, uint8_t(id)))
+                contextual.reset(id);
+            continue;
+        }
+#endif
         if(midi_legacy_ && !midi_input_->isSmk25()) continue;
         if(midi_learn_.capture(event,now_ms_,device)){
             std::snprintf(midi_status_,sizeof(midi_status_),"K%u: CH%u CC%u. CONFIRM OR CANCEL",

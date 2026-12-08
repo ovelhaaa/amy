@@ -5,6 +5,12 @@
 #include "es8311_control.h"
 #include "recording_sd.h"
 #include "recording_session.h"
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+#include "sample_library.h"
+#include <charconv>
+#include <cstring>
+#include <cerrno>
+#endif
 
 #include <cinttypes>
 #include <fcntl.h>
@@ -66,6 +72,13 @@ uint8_t commands_buffer[kQueueDepth * sizeof(Command)];
 uint8_t status_buffer[sizeof(Status)];
 QueueHandle_t commands = nullptr, status_queue = nullptr;
 
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+struct LibraryCommand { LibraryAction action; unsigned index, revision; };
+StaticQueue_t library_control, catalog_control;
+uint8_t library_buffer[kQueueDepth * sizeof(LibraryCommand)], catalog_buffer[sizeof(Catalog)];
+QueueHandle_t library_queue = nullptr, catalog_queue = nullptr;
+#endif
+
 struct Inputs {
     i2c_master_bus_handle_t bus = nullptr;
     i2s_port_t tx = I2S_NUM_AUTO;
@@ -108,6 +121,10 @@ private:
     RecordingSession recording_;
     Status status_{};
     uint8_t root_note_ = 60;
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+    Catalog catalog_{}, scan_{};
+    void library(LibraryCommand command);
+#endif
 };
 
 void Worker::bind() {
@@ -228,6 +245,12 @@ void Worker::handle(Command command) {
             else status_.command_error = Error::InvalidState;
             break;
         case Action::Discard:
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+            if (sample::samples.pins(recording_.recorder().completedData())) {
+                status_.command_error = Error::InvalidState;
+                break;
+            }
+#endif
             if (recording_.active()) status_.command_error = Error::InvalidState;
             else status_.command_error = recording_.discard();
             break;
@@ -271,16 +294,104 @@ void Worker::publish() {
     xQueueOverwrite(status_queue, &status_);
 }
 
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+void Worker::library(LibraryCommand command) {
+    const auto started_us = clockUs();
+    auto& bank = sample::samples;
+    sample::View view;
+    bool publish_view = false, owned = false;
+    int error = 0;
+    switch (command.action) {
+        case LibraryAction::Fixture:
+            view = diagnosticFixture();
+            error = view ? 0 : ENOMEM;
+            owned = true;
+            publish_view = !error;
+            break;
+        case LibraryAction::Recording: {
+            const auto take = recording_.samples().info();
+            if (!take.valid) { error = ENOENT; break; }
+            view = {recording_.recorder().completedData(), uint32_t(take.frames), take.rate_hz};
+            view.origin = sample::Origin::Recording;
+            view.root = take.root_note;
+            view.peak = take.peak;
+            view.rms = float(take.rms);
+            std::strcpy(view.name, "Last recording");
+            publish_view = true;
+            break;
+        }
+        case LibraryAction::Unload: publish_view = true; break;
+        case LibraryAction::List:
+        case LibraryAction::Load: {
+            if (recording_.active()) { error = EBUSY; break; }
+            if (!enoughInternalMemory(input_, kSdInternalAllowance)) { error = ENOMEM; break; }
+            if (command.action == LibraryAction::Load &&
+                (command.revision != catalog_.revision || command.index >= catalog_.count)) {
+                error = EINVAL;
+                break;
+            }
+            catalog_.busy = true;
+            xQueueOverwrite(catalog_queue, &catalog_);
+            SdResult sd;
+            if (command.action == LibraryAction::List) {
+                scan_ = {};
+                sd = accessRecordingCard(nullptr, [](const char* mount, void* context) {
+                    return listSamples(mount, *static_cast<Catalog*>(context));
+                }, &scan_);
+                if (sd.mount == ESP_OK && sd.cleanup == ESP_OK && !sd.file_error) {
+                    ++catalog_.revision;
+                    catalog_.count = scan_.count;
+                    catalog_.limited = scan_.limited;
+                    std::copy_n(scan_.files, scan_.count, catalog_.files);
+                }
+            } else {
+                struct Import { const SampleFile& file; sample::View& view; };
+                Import work{catalog_.files[command.index], view};
+                sd = accessRecordingCard(nullptr, [](const char* mount, void* context) {
+                    const auto& work = *static_cast<Import*>(context);
+                    return importSample(mount, work.file, work.view);
+                }, &work);
+                owned = true;
+            }
+            catalog_.busy = false;
+            catalog_.checked = true;
+            catalog_.available = sd.mount == ESP_OK && sd.cleanup == ESP_OK;
+            error = !catalog_.available ? EIO : sd.file_error;
+            publish_view = owned && !error;
+            break;
+        }
+    }
+    if (publish_view && !bank.offer(view, owned ? freeSample : nullptr)) error = EBUSY;
+    if (error && owned && view.pcm) freeSample(view.pcm);
+    catalog_.error = error;
+    catalog_.operation_us = clockUs() - started_us;
+    if (error) ++catalog_.errors;
+    xQueueOverwrite(catalog_queue, &catalog_);
+}
+#endif
+
 void Worker::run() {
     bind();
     publish();
     uint64_t last_update = clockUs();
     for (;;) {
         Command command;
-        if (xQueueReceive(commands, &command, recording_.active() ? 0 : portMAX_DELAY) == pdTRUE) {
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+        const auto wait = recording_.active() ? 0 : pdMS_TO_TICKS(20);
+#else
+        const auto wait = recording_.active() ? 0 : portMAX_DELAY;
+#endif
+        if (xQueueReceive(commands, &command, wait) == pdTRUE) {
             handle(command);
             publish();
         }
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+        sample::samples.reap();
+        if (!recording_.active()) {
+            LibraryCommand request;
+            if (xQueueReceive(library_queue, &request, 0) == pdTRUE) library(request);
+        }
+#endif
         if (!recording_.active()) continue;
         const auto before = recording_.recorder().state();
         recording_.service();
@@ -353,6 +464,15 @@ esp_err_t startWorker(i2c_master_bus_handle_t bus, i2s_port_t tx_port,
     if (flags < 0 || fcntl(STDIN_FILENO, F_SETFL, flags | O_NONBLOCK) < 0) return ESP_FAIL;
     commands = xQueueCreateStatic(kQueueDepth, sizeof(Command), commands_buffer, &commands_control);
     status_queue = xQueueCreateStatic(1, sizeof(Status), status_buffer, &status_control);
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+    library_queue = xQueueCreateStatic(kQueueDepth, sizeof(LibraryCommand), library_buffer, &library_control);
+    catalog_queue = xQueueCreateStatic(1, sizeof(Catalog), catalog_buffer, &catalog_control);
+    if (!library_queue || !catalog_queue) {
+        commands = nullptr;
+        fcntl(STDIN_FILENO, F_SETFL, flags);
+        return ESP_ERR_NO_MEM;
+    }
+#endif
     if (!commands || !status_queue || xTaskCreate(runWorker, "capture", kStackBytes, nullptr,
                                                   kPriority, nullptr) != pdPASS) {
         commands = nullptr;
@@ -384,6 +504,10 @@ void serviceCaptureConsole() {
                     ++dropped;
                     ESP_LOGW(kTag, "Capture command queue full, retry command");
                 }
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+            } else if (used && !oversized && sampleConsole(line, used)) {
+                // Sample commands share the existing nonblocking console.
+#endif
             } else if (used || oversized) {
                 ESP_LOGW(kTag, "Invalid capture command");
             }
@@ -407,5 +531,69 @@ void serviceCaptureConsole() {
         shown = true;
     }
 }
+
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+bool requestLibrary(LibraryAction action, unsigned index, unsigned revision) {
+    const LibraryCommand request{action, index, revision};
+    if (commands && library_queue && xQueueSend(library_queue, &request, 0) == pdTRUE) return true;
+    ++sample::command_drops;
+    return false;
+}
+
+bool readCatalog(Catalog& catalog) {
+    return commands && catalog_queue && xQueuePeek(catalog_queue, &catalog, 0) == pdTRUE;
+}
+
+bool sampleConsole(const char* line, size_t size) {
+    using sample::Action;
+    std::string_view text(line, size);
+    const auto query = [&](std::string_view prefix, unsigned max, unsigned& value) {
+        if (text.substr(0, prefix.size()) != prefix) return false;
+        const auto* end = text.data() + text.size();
+        const auto result = std::from_chars(text.data() + prefix.size(), end, value);
+        return result.ec == std::errc{} && result.ptr == end && value <= max;
+    };
+    unsigned value = 0;
+    static Catalog current;
+    bool accepted = true;
+    if (text == "engine amy") accepted = sample::request(Action::Amy);
+    else if (text == "engine pcm") accepted = sample::request(Action::Pcm);
+    else if (text == "sample play") accepted = sample::request(Action::Play);
+    else if (text == "sample stop") accepted = sample::request(Action::Stop);
+    else if (text == "sample fixture") accepted = requestLibrary(LibraryAction::Fixture);
+    else if (text == "sample recording") accepted = requestLibrary(LibraryAction::Recording);
+    else if (text == "sample unload") accepted = requestLibrary(LibraryAction::Unload);
+    else if (query("sample load ", Catalog::kCapacity, value) && value && readCatalog(current))
+        accepted = requestLibrary(LibraryAction::Load, value - 1, current.revision);
+    else if (query("sample reverse ", 1, value)) accepted = sample::request(Action::Reverse, uint8_t(value));
+    else if (query("sample root ", 127, value)) accepted = sample::request(Action::Root, uint8_t(value));
+    else if (query("sample gate ", 1, value)) accepted = sample::request(Action::Gate, uint8_t(value));
+    else if (text == "sample list") accepted = requestLibrary(LibraryAction::List);
+    else if (text == "sample files") {
+        if (readCatalog(current)) {
+            ESP_LOGI(kTag, "SAMPLE_SD ready=%u busy=%u errno=%d entries=%u limited=%u errors=%u elapsed_us=%llu",
+                     current.available, current.busy, current.error, current.count,
+                     current.limited, current.errors, (unsigned long long)current.operation_us);
+            for (unsigned n = 0; n < current.count; ++n)
+                ESP_LOGI(kTag, "%u %s/%s", n + 1, current.files[n].recording ? "recordings" : "samples",
+                         current.files[n].name);
+        }
+    } else if (text == "engine status" || text == "sample info") {
+        const auto& s = sample::confirmed;
+        ESP_LOGI(kTag, "ENGINE active=%u requested=%u generation=%lu transition=%u playing=%u"
+                 " name=%s id=%lu sample_generation=%lu channels=%u root=%u frames=%lu rate=%lu"
+                 " position=%.2f ratio=%.5f voice_slot=%u note=%u refs=%u bytes=%lu rejected=%lu dropped=%u",
+                 unsigned(s.engine), unsigned(s.requested), (unsigned long)s.generation,
+                 s.transitioning, s.playing, s.sample.name, (unsigned long)s.sample.id,
+                 (unsigned long)s.sample.generation, s.sample.channels, s.parameters.root,
+                 (unsigned long)s.sample.frames, (unsigned long)s.sample.rate, s.position,
+                 s.ratio, s.note_identity, unsigned(s.midi_note), sample::samples.references(),
+                 (unsigned long)(s.sample.frames * s.sample.channels * 2),
+                 (unsigned long)s.rejected, sample::command_drops);
+    } else return false;
+    if (!accepted) ESP_LOGW(kTag, "Sample request could not be queued");
+    return true;
+}
+#endif
 
 } // namespace smk::p4::capture
