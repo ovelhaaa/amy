@@ -1,4 +1,7 @@
 #include "amy_runtime.h"
+#ifdef CONFIG_SMKP4_SAMPLE_SHARED_FX
+#include "sample_external_fx.h"
+#endif
 #include "performance_factory_routes.h"
 #include <initializer_list>
 #include <cstring>
@@ -70,8 +73,11 @@ bool Runtime::begin(uint32_t sample_rate_hz) {
     config.features.reverb=config.features.chorus=config.features.echo=1;
     config.features.partials=config.features.custom=0;
     config.platform.multicore=config.platform.multithread=0;
-    config.ks_oscs=0; config.max_oscs=kOscillators;
+    config.ks_oscs=0; config.max_oscs=kRuntimeOscillators;
     config.max_voices=kAmyVoices; config.max_synths=kSynthCount;
+#ifdef CONFIG_SMKP4_SAMPLE_SHARED_FX
+    config.max_voices += sample::ExternalFx::kVoices;
+#endif
     config.max_memory_patches=1; config.max_sequencer_tags=1;
 #ifdef ESP_PLATFORM
     config.ram_caps_synth=config.ram_caps_events=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
@@ -79,6 +85,9 @@ bool Runtime::begin(uint32_t sample_rate_hz) {
     config.ram_caps_delay=config.ram_caps_sample=config.ram_caps_sysex=MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT;
 #endif
     amy_start(config); started_=true;
+#ifdef CONFIG_SMKP4_SAMPLE_SHARED_FX
+    if (!sample::ExternalFx::reserve(kAmyVoices)) { end(); return false; }
+#endif
     // Gate B: Safe FX preallocation outside the audio render path
     if(!ensure_osc_allocd(CHORUS_MOD_SOURCE + 0, nullptr)) { end(); return false; }
     alloc_chorus_delay_lines(0);
@@ -105,7 +114,7 @@ bool Runtime::begin(uint32_t sample_rate_hz) {
         if(instrument_get_patch_number(synth_id)!=patch_id || instrument_get_num_voices(synth_id,&voice)!=1) { end(); return false; }
         const int oscs=instrument_get_oscs_per_voice(e.synth);
         unsigned count=0;
-        for(unsigned o=0;o<kOscillators;++o) if(osc_to_voice[o]==voice) ++count;
+        for(unsigned o=0;o<kRuntimeOscillators;++o) if(osc_to_voice[o]==voice) ++count;
         if(oscs!=static_cast<int>(kOscillatorsPerVoice) || count!=static_cast<unsigned>(oscs)) { end(); return false; }
     }
     usb_.disconnect(); usb_generation_=usb_.commands.generation();
@@ -181,7 +190,12 @@ void Runtime::note(unsigned slot,uint8_t velocity) {
     const auto& v=voices_[slot];
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
     if (router_.pcm()) {
+#ifdef CONFIG_SMKP4_SAMPLE_G2
+        const uint64_t identity = (uint64_t(groups_[v.group].identity) << 8) | slot;
+        router_.note(identity, v.pitch, velocity, v.usb ? bend_[v.channel] : 0, v.channel);
+#else
         router_.note(slot, v.pitch, velocity, v.usb ? bend_[v.channel] : 0);
+#endif
         return;
     }
 #endif
@@ -192,7 +206,7 @@ void Runtime::note(unsigned slot,uint8_t velocity) {
         const float vel=velocity/127.0f;
         for(unsigned op=0;op<6;++op) {
             const unsigned o=edit_map_[slot][edit_ops_[op]];
-            if(o<kOscillators && synth[o]) synth[o]->velocity=vel;
+            if(o<kRuntimeOscillators && synth[o]) synth[o]->velocity=vel;
         }
     }
 #endif
@@ -202,7 +216,11 @@ void Runtime::tune(unsigned slot) {
     const auto& v=voices_[slot];
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
     if (router_.pcm()) {
+#ifdef CONFIG_SMKP4_SAMPLE_G2
+        router_.bend((uint64_t(groups_[v.group].identity) << 8) | slot, bend_[v.channel]);
+#else
         router_.bend(slot, bend_[v.channel]);
+#endif
         return;
     }
 #endif
@@ -289,6 +307,9 @@ unsigned Runtime::startGroup(NoteOrigin origin,const Command& c,uint32_t now_ms)
     if(notes.error!=harmony::Error::None){state_.last_result=notes.error==harmony::Error::Filtered?2:4;if(state_.last_result==4)++state_.harmony_errors;return kVoices;}
     unsigned group=kVoices,free=0;
     for(unsigned i=0;i<kVoices;++i){if(!voices_[i].used)++free;if(!groups_[i].used && group==kVoices)group=i;}
+#ifdef CONFIG_SMKP4_SAMPLE_G2
+    if (router_.pcm() && notes.count > router_.capacity()) free = 0;
+#endif
     if(free<notes.count || group==kVoices || next_group_==UINT32_MAX) {
         state_.last_result=3;
         if(notes.count>1)++state_.groups_rejected;else ++state_.polyphony_rejected;
@@ -312,7 +333,7 @@ unsigned Runtime::startGroup(NoteOrigin origin,const Command& c,uint32_t now_ms)
 }
 void Runtime::cancelUsb() {
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
-    if (router_.pcm()) router_.panic();
+    router_.panic();
 #endif
 #ifdef SMKP4_SOUND_EDITOR
     cancelScene();
@@ -989,7 +1010,10 @@ void Runtime::serviceScene(uint32_t now_ms) {
 
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
 void Runtime::serviceEngine() {
-    if (router_.beginBlock()) {
+    const bool stop = sample::stop_requested.exchange(false, std::memory_order_acq_rel);
+    // Stop is an out-of-band barrier for commands already queued across tasks.
+    if (stop) router_.command({sample::Action::Stop});
+    if (router_.beginBlock() || (stop && router_.pcm())) {
         // Both musical mailboxes invalidate the previous owner generation.
         silence();
         state_.generation = commands_.panic();
@@ -998,9 +1022,6 @@ void Runtime::serviceEngine() {
     sample::Command command;
     for (unsigned i = 0; i < 16 && sample::commands.pop(command); ++i)
         router_.command(command);
-    if (sample::stop_requested.exchange(false, std::memory_order_acq_rel))
-        router_.command({sample::Action::Stop});
-    router_.playRequested();
 }
 #endif
 
@@ -1009,6 +1030,9 @@ void Runtime::apply(uint32_t now_ms) {
     if(commands_.storage_requested.load(std::memory_order_acquire)) {
         cancelScene();
         if(!state_.storage_quiet){
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+            router_.panic();
+#endif
             silence();amy_execute_deltas();state_.storage_quiet=true;
             commands_.panic(OutputReason::Patch);state_.generation=commands_.generation();
             usb_.commands.panic();usb_generation_=usb_.commands.generation();
@@ -1019,7 +1043,8 @@ void Runtime::apply(uint32_t now_ms) {
 #endif
     if(!state_.ready) return;
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
-    if (commands_.generation() != state_.generation) router_.panic();
+    if (commands_.generation() != state_.generation || usb_.commands.generation() != usb_generation_)
+        router_.panic();
     if (state_.patch_state == PatchState::Ready) serviceEngine();
 #endif
     const uint32_t generation=commands_.generation();
@@ -1183,6 +1208,9 @@ void Runtime::apply(uint32_t now_ms) {
 #ifdef CONFIG_SMKP4_HARDWARE_017B_TELEMETRY
         ++state_.bench_global_panics;
 #endif
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+        router_.panic();
+#endif
         silence(); state_.generation=commands_.generation();
         usb_.commands.panic(); usb_generation_=usb_.commands.generation();
     }
@@ -1222,11 +1250,29 @@ const int16_t* Runtime::render() {
     int16_t* pcm;
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
     if (router_.pcm()) {
+        if (commands_.generation() == state_.generation && usb_.commands.generation() == usb_generation_)
+            router_.playRequested();
         pcm = sample_pcm_;
         router_.render(pcm, kBlockFrames);
+#ifdef CONFIG_SMKP4_SAMPLE_G2
+        // Advance AMY's FX and clock during PCM, keeping its state continuous.
+#ifdef CONFIG_SMKP4_SAMPLE_SHARED_FX
+        sample::ExternalFx::input(pcm);
+#endif
+        amy_render(0, AMY_OSCS, 0);
+        auto* amy_pcm = amy_fill_buffer();
+#ifdef CONFIG_SMKP4_SAMPLE_SHARED_FX
+        pcm = amy_pcm;
+#else
+        (void)amy_pcm;
+#endif
+#endif
     } else
 #endif
     {
+#ifdef CONFIG_SMKP4_SAMPLE_SHARED_FX
+        sample::ExternalFx::input(nullptr);
+#endif
         amy_render(0,AMY_OSCS,0);
         pcm = amy_fill_buffer();
     }
@@ -1261,6 +1307,9 @@ const int16_t* Runtime::render() {
 }
 
 void Runtime::failRendering() {
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+    router_.panic();
+#endif
     // No allocator or new delta events on an exhausted resource path.
     amy_deltas_reset();all_notes_off();
 #ifdef SMKP4_SOUND_EDITOR
@@ -1281,23 +1330,23 @@ void Runtime::failRendering() {
 bool Runtime::verifyReusable(uint16_t patch_id) {
     const auto* patch=library::find(patch_id);
     if(!patch || amy_get_oom_count()!=load_oom_baseline_) return false;
-    bool seen[kOscillators]{};
+    bool seen[kRuntimeOscillators]{};
     for(unsigned id=1;id<=kVoices;++id) {
         uint16_t voice;
         if(instrument_get_patch_number(id)!=patch_id ||
            instrument_get_num_voices(id,&voice)!=1 || voice>=kAmyVoices ||
            instrument_get_oscs_per_voice(id)!=patch->oscillators) return false;
         const unsigned base=voice_to_base_osc[voice];
-        if(base+patch->oscillators>kOscillators) return false;
+        if(base+patch->oscillators>kRuntimeOscillators) return false;
         if(patch->family==library::SynthFamily::FM) {
             if(!synth[base] || synth[base]->wave!=ALGO) return false;
             for(unsigned op=0;op<MAX_ALGO_OPS;++op) {
                 const unsigned source=synth[base]->algo_source[op];
-                if(source>=kOscillators || osc_to_voice[source]!=voice || !synth[source])return false;
+                if(source>=kRuntimeOscillators || osc_to_voice[source]!=voice || !synth[source])return false;
             }
         }
         unsigned owned=0;
-        for(unsigned o=0;o<kOscillators;++o) if(osc_to_voice[o]==voice) {
+        for(unsigned o=0;o<kRuntimeOscillators;++o) if(osc_to_voice[o]==voice) {
             if(seen[o] || o<base || o>=base+patch->oscillators || !synth[o]) return false;
             seen[o]=true; ++owned;
         }
@@ -1339,6 +1388,9 @@ bool Runtime::loadReusable(uint16_t patch_id) {
     return verifyReusable(patch_id);
 }
 void Runtime::requestPatch(uint16_t patch_id,uint8_t preserve_mask) {
+#ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+    router_.panic();
+#endif
     silence(); amy_execute_deltas(); gain_q16_=0;
     // Discard all events admitted before this request was applied.
     state_.generation=commands_.panic(OutputReason::Patch);

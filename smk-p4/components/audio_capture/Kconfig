@@ -21,6 +21,40 @@ config SMKP4_CAPTURE_LONG_TAKES
 endif
 
 config SMKP4_SAMPLE_ENGINE
-    bool "Enable G1 PCM sample engine"
+    bool "Enable PCM sample engine"
     depends on SMKP4_CAPTURE_GUITION_JC4880P443C_I_W && SMKP4_UNIFIED_ENGINE && SMKP4_SOUND_EDITOR
     default n
+
+config SMKP4_SAMPLE_G2
+    bool "Enable G2 polyphonic PCM sampler"
+    depends on SMKP4_SAMPLE_ENGINE
+    default n
+
+choice SMKP4_SAMPLE_VOICE_COUNT
+    prompt "G2 sampler voice capacity"
+    depends on SMKP4_SAMPLE_G2
+    default SMKP4_SAMPLE_FOUR_VOICES
+
+config SMKP4_SAMPLE_ONE_VOICE
+    bool "1 voice (diagnostic)"
+config SMKP4_SAMPLE_FOUR_VOICES
+    bool "4 voices"
+config SMKP4_SAMPLE_EIGHT_VOICES
+    bool "8 voices (experimental)"
+endchoice
+
+config SMKP4_SAMPLE_VOICES
+    int
+    depends on SMKP4_SAMPLE_G2
+    default 1 if SMKP4_SAMPLE_ONE_VOICE
+    default 8 if SMKP4_SAMPLE_EIGHT_VOICES
+    default 4
+
+config SMKP4_SAMPLE_SHARED_FX
+    bool "Route PCM through AMY external inputs (experimental)"
+    depends on SMKP4_SAMPLE_G2
+    default n
+    help
+        Adds one reserved AMY voice and two oscillators plus an external stereo
+        block copy on the Audio Owner. Keep disabled in performance builds
+        until gain, FX tails and hardware deadlines are qualified.
