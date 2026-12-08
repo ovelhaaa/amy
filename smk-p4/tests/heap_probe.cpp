@@ -48,6 +48,12 @@ void probe_realtime(bool enabled) { realtime=enabled; }
 uint32_t probe_live() { return live; }
 void probe_dump() { for(unsigned i=0;i<4096;++i) if(allocations[i]) std::fprintf(stderr,"LIVE size=%zu caller=%p\n",sizes[i],callers[i]); }
 size_t probe_bytes() { return live_bytes; }
+size_t probe_allocation_bytes(const void* pointer) {
+    if (pointer)
+        for (unsigned i = 0; i < 4096; ++i)
+            if (allocations[i] == pointer) return sizes[i];
+    return 0;
+}
 size_t probe_peak_bytes() { return peak_bytes; }
 uint64_t probe_allocated_bytes() { return allocated_bytes; }
 uint64_t probe_released_bytes() { return released_bytes; }

@@ -541,14 +541,15 @@ void testVirtualKeyboardLifecycle(UiBlueprint& app, UiDemoBackend& demo) {
     assert(demo.model().diagnostics().active_voices == 0);
     assert(demo.noteOnCount() == 1 && demo.noteOffCount() == 1);
 
-    // 7. Performance Stage V3 macro sliders & sub-mode switch (MACROS 1-4 / 5-8 / CENAS / TECLADO / ENCADEAR)
+    // 7. Performance Stage V3 macro sliders & sub-mode switch (MACROS 1-4 / 5-8 / CENAS / TECLADO / PADS)
     assert(nav.returnToPerformance());
     pumpFrame(app);
     assert(findButtonWithLabel(app.contentObject(), "MACROS 1-4") != nullptr);
     assert(findButtonWithLabel(app.contentObject(), "MACROS 5-8") != nullptr);
     assert(findButtonWithLabel(app.contentObject(), "CENAS 1-8") != nullptr);
     assert(findButtonWithLabel(app.contentObject(), "TECLADO") != nullptr);
-    assert(findButtonWithLabel(app.contentObject(), "ENCADEAR [PLAN]") != nullptr);
+    auto* pads_mode = findButtonWithLabel(app.contentObject(), "PADS");
+    assert(pads_mode);
     assert(findFirstWidgetOfType(app.contentObject(), &lv_slider_class) != nullptr);
 
     lv_obj_t* mode_btn = findButtonWithLabel(app.contentObject(), "TECLADO");
@@ -556,6 +557,11 @@ void testVirtualKeyboardLifecycle(UiBlueprint& app, UiDemoBackend& demo) {
     lv_obj_send_event(mode_btn, LV_EVENT_CLICKED, nullptr);
     pumpFrame(app);
     assert(nav.subTab(ScreenId::Performance) == 1);
+    pads_mode = findButtonWithLabel(app.contentObject(), "PADS");
+    assert(pads_mode);
+    lv_obj_send_event(pads_mode, LV_EVENT_CLICKED, nullptr);
+    pumpFrame(app);
+    assert(nav.subTab(ScreenId::Performance) == 7);
 
     // 8. Harmony screen key press: must update in-place WITHOUT calling navigateTo or destroying the screen!
     assert(nav.navigateTo(ScreenId::Harmony, 0));
