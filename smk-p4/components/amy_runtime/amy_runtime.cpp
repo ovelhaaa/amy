@@ -998,6 +998,8 @@ void Runtime::serviceEngine() {
     sample::Command command;
     for (unsigned i = 0; i < 16 && sample::commands.pop(command); ++i)
         router_.command(command);
+    if (sample::stop_requested.exchange(false, std::memory_order_acq_rel))
+        router_.command({sample::Action::Stop});
     router_.playRequested();
 }
 #endif

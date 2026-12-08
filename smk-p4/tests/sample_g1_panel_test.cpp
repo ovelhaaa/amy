@@ -68,7 +68,8 @@ int main() {
     press("Stop");
     sample::Command command{};
     assert(sample::commands.pop(command) && command.action == sample::Action::Play);
-    assert(sample::commands.pop(command) && command.action == sample::Action::Stop);
+    assert(sample::stop_requested.exchange(false));
+    assert(!sample::commands.pop(command));
     press("Fechar");
     update();
     assert(!buttonLabel(lv_layer_top(), "Play"));

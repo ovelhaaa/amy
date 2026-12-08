@@ -282,9 +282,14 @@ private:
 
 inline Samples samples;
 inline Pipe<Command, 17> commands;
+inline std::atomic<bool> stop_requested{false};
 inline Status confirmed; // Control task only. Updated from the Audio Owner snapshot.
 inline unsigned command_drops = 0; // Control task only.
 inline bool request(Action action, uint8_t value = 0, uint8_t id = 0) {
+    if (action == Action::Stop) {
+        stop_requested.store(true, std::memory_order_release);
+        return true;
+    }
     if (commands.push({action, id, value, confirmed.generation})) return true;
     ++command_drops;
     return false;

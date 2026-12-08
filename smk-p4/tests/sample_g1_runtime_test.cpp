@@ -87,6 +87,10 @@ int main() {
     assert(!runtime.snapshot().sample_engine.playing);
     send(sample::Action::Play);
     assert(block().playing && block().ratio == 1);
+    send(sample::Action::Stop);
+    assert(!block().playing);
+    send(sample::Action::Play);
+    assert(block().playing);
     runtime.commands().panic();
     assert(!block().playing);
     midi(0x90, 60, 100);

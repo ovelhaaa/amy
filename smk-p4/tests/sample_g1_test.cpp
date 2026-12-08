@@ -32,6 +32,16 @@ void wave(const char* prefix) {
         assert(loadWave(file, sample, 2880000, noMemory, release) == WaveError::NoMemory);
         assert(loadWave(file, sample, 2880000, allocate, release) == WaveError::None);
         assert(sample && sample.rate == rates[i] && sample.channels == counts[i] && sample.frames == 1024);
+        if (i == 0) {
+            assert(sample.pcm[0] == 0 && sample.pcm[128] == 30000);
+            Player impulse;
+            impulse.bind(sample);
+            impulse.note(1, 60, 127);
+            int16_t output[512]{};
+            impulse.render(output, 256);
+            assert(output[254] == 0 && output[256] > 0 &&
+                   output[256] == output[257] && output[258] == 0);
+        }
         if (i == 5) {
             assert(sample.pcm[0] == 12000 && sample.pcm[1] == -6000);
             assert(sample.peak == 12000);
@@ -158,6 +168,10 @@ void routing() {
     }
     Command empty{};
     assert(!mailbox.pop(empty));
+    for (unsigned i = 0; i < 16; ++i) assert(request(Action::Knob));
+    assert(!request(Action::Knob));
+    assert(request(Action::Stop) && stop_requested.exchange(false));
+    for (unsigned i = 0; i < 16; ++i) assert(commands.pop(empty));
 }
 
 void concurrentOwnership() {

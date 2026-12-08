@@ -32,7 +32,7 @@ if reference_only:
 rng = random.Random(20261207)
 frames = 1024
 values = {
-    "impulse": (48000, 1, [30000] + [0] * (frames - 1)),
+    "impulse": (48000, 1, [0] * 128 + [30000] + [0] * (frames - 129)),
     "sine": (44100, 1, [int(20000 * math.sin(math.tau * 440 * i / 44100)) for i in range(frames)]),
     "ramp": (22050, 1, [i * 32 - 16000 for i in range(frames)]),
     "noise": (48000, 1, [rng.randrange(-24000, 24000) for _ in range(frames)]),
