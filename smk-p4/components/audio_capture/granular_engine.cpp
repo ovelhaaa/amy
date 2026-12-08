@@ -289,7 +289,7 @@ void Engine::fire(unsigned index) {
         grain.left = 1 - std::max(0.f, pan);
         grain.right = 1 + std::min(0.f, pan);
     }
-    grain.period = grain.edge == Edge::Reflect ? 2 * std::max(1u, length - 1) : length;
+    grain.period = grain.edge == Edge::Reflect ? 2 * std::max<uint32_t>(1, length - 1) : length;
     if (grain.edge == Edge::Wrap || grain.edge == Edge::Reflect)
         grain.step = std::fmod(grain.step, grain.period);
     if (length == 1) grain.phase = grain.step = 0;

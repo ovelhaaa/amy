@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -39,6 +40,7 @@ int main(int argc, char** argv) {
 
     std::vector<double> times;
     double ll = 0, rr = 0, lr = 0, occupancy = 0;
+    double previous_l = 0, previous_r = 0, max_step = 0;
     unsigned position = 0;
     float output[512];
     auto advance = [&](unsigned target) {
@@ -52,6 +54,8 @@ int main(int argc, char** argv) {
             for (unsigned i = 0; i < count; ++i) {
                 const double l = output[i * 2], r = output[i * 2 + 1];
                 ll += l * l; rr += r * r; lr += l * r;
+                max_step = std::max({max_step, std::abs(l - previous_l), std::abs(r - previous_r)});
+                previous_l = l; previous_r = r;
             }
             outfile.write(reinterpret_cast<const char*>(output), count * 2 * sizeof(float));
             position += count;
@@ -110,5 +114,6 @@ int main(int argc, char** argv) {
               << ",\"engine_bytes\":" << sizeof(engine) << ",\"blocks\":" << times.size()
               << ",\"stereo_rms\":" << std::sqrt((ll + rr) / (2 * total))
               << ",\"mono_rms\":" << std::sqrt(std::max(0., (ll + rr + 2 * lr) / (4 * total)))
+              << ",\"max_adjacent_delta\":" << max_step
               << ",\"lr_cosine\":" << (ll && rr ? lr / std::sqrt(ll * rr) : 0) << "}}\n";
 }
