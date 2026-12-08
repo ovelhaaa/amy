@@ -3,7 +3,7 @@
 
 namespace smk::p4::sample {
 
-// Frame ranges are half open. All interpolation taps clamp to this range.
+// Frame ranges are half open. Interpolation taps stay within this range.
 struct Region {
     uint32_t begin = 0, end = 1;
     uint32_t size() const { return end - begin; }
@@ -24,10 +24,16 @@ inline Region playbackRegion(const View& view, const Parameters& p) {
     return subregion({begin, end}, p.start, p.end);
 }
 
-inline float readSample(const View& view, Region region, double position, unsigned channel, bool cubic) {
-    position = std::clamp(position, double(region.begin), double(region.end - 1));
+inline float readSample(const View& view, Region region, double position, unsigned channel, bool cubic, bool wrap = false) {
+    position = std::clamp(position, double(region.begin), wrap ? double(region.end) : double(region.end - 1));
     const auto i = int32_t(position);
     const auto tap = [&](int32_t index) {
+        if (wrap) {
+            const auto first = int32_t(region.begin), end = int32_t(region.end), size = end - first;
+            if (size == 1) index = first;
+            else if (index < first) index += size;
+            else if (index >= end) index -= size;
+        }
         const auto frame = std::clamp(index, int32_t(region.begin), int32_t(region.end - 1));
         return float(view.pcm[size_t(frame) * view.channels + channel]);
     };
@@ -48,6 +54,7 @@ public:
         level_ = 0;
         enter(Stage::Attack, 1, attack);
     }
+    void resume(unsigned frames) { enter(Stage::Attack, 1, frames); }
     void release(unsigned time) {
         if (stage_ != Stage::Idle && stage_ != Stage::Release) enter(Stage::Release, 0, time);
     }
@@ -84,6 +91,7 @@ private:
     bool curved_ = false;
 };
 
+#ifdef CONFIG_SMKP4_SAMPLE_G2
 inline constexpr unsigned kVintageRates[]{48000, 32000, 22050, 16000, 12000, 9380, 8000, 4000};
 inline unsigned vintageRate(uint8_t control) { return kVintageRates[(unsigned(control) * 7 + 63) / 127]; }
 inline unsigned vintageBits(uint8_t control) { return 4 + (unsigned(control) * 12 + 63) / 127; }
@@ -140,5 +148,7 @@ private:
     float quantum_ = 1, mix_ = 0, alpha_ = 1, previous_[2]{};
     bool dither_ = false, saturation_ = false;
 };
+
+#endif
 
 } // namespace smk::p4::sample
