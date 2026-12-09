@@ -26,11 +26,17 @@ EMSCRIPTEN_KEEPALIVE int commit_sample(unsigned frames, unsigned rate, unsigned 
 EMSCRIPTEN_KEEPALIVE int region(unsigned begin, unsigned end) { return engine.region(begin, end); }
 EMSCRIPTEN_KEEPALIVE void seed(unsigned value) { engine.seed(value); }
 EMSCRIPTEN_KEEPALIVE void param(unsigned id, float value) { lab::parameter(engine, id, value); }
-EMSCRIPTEN_KEEPALIVE int note(unsigned id, unsigned channel, unsigned pitch, unsigned velocity) {
-    return channel < 16 && pitch < 128 && velocity < 128 && engine.note(id, channel, pitch, velocity);
+EMSCRIPTEN_KEEPALIVE int note(unsigned id, unsigned channel, unsigned pitch, unsigned velocity, int bend_value, unsigned source) {
+    return channel < 16 && pitch < 128 && velocity < 128 && engine.note(id, channel, pitch, velocity, std::clamp(bend_value, -8192, 8191), source);
 }
-EMSCRIPTEN_KEEPALIVE void off(unsigned id) { engine.off(id); }
+EMSCRIPTEN_KEEPALIVE void off(unsigned id, int hold) { engine.off(id, hold != 0); }
 EMSCRIPTEN_KEEPALIVE void bend(unsigned id, int value) { engine.bend(id, std::clamp(value, -8192, 8191)); }
+EMSCRIPTEN_KEEPALIVE void bend_channel(unsigned ch, int value, unsigned source) {
+    if (ch < 16) engine.bendChannel(ch, std::clamp(value, -8192, 8191), source);
+}
+EMSCRIPTEN_KEEPALIVE unsigned snapshot_capacity() { return lab::kSnapshotSize; }
+EMSCRIPTEN_KEEPALIVE unsigned voice_stride() { return lab::kVoiceSize; }
+EMSCRIPTEN_KEEPALIVE unsigned diagnostics_size() { return lab::kDiagnosticsSize; }
 EMSCRIPTEN_KEEPALIVE void sustain(unsigned ch, int down) { if (ch < 16) engine.sustain(ch, down != 0); }
 EMSCRIPTEN_KEEPALIVE void panic() { engine.panic(); }
 EMSCRIPTEN_KEEPALIVE float* render(unsigned frames) {

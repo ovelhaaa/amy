@@ -31,13 +31,18 @@ inline bool parameter(Engine& e, unsigned id, float v) {
         case 19: p.energy = Energy(option); break;
         case 20: p.freeze = option == 1; break;
         case 21: p.distribution = Distribution(option); break;
+        case 22: p.allocation = Allocation(option); break;
+        case 23: p.legacy_position = option == 1; break;
+        case 24: p.continuous_pitch = option == 1; break;
         default: return false;
     }
     e.parameters(p);
     return true;
 }
 
-inline constexpr unsigned kSnapshotSize = 16 + Engine::kMaxGrains * 7 + Engine::kMaxEmitters * 8;
+inline constexpr unsigned kDiagnosticsSize = 13;
+inline constexpr unsigned kVoiceSize = 15;
+inline constexpr unsigned kSnapshotSize = 16 + Engine::kMaxGrains * 7 + Engine::kMaxEmitters * kVoiceSize + kDiagnosticsSize;
 
 inline unsigned state(const Engine& e, double* output) {
     const auto& m = e.metrics();
@@ -61,10 +66,17 @@ inline unsigned state(const Engine& e, double* output) {
     for (unsigned i = 0; i < active; ++i) {
         const auto& voice = emitters[i];
         const double entry[] = {double(voice.identity), double(voice.slot), double(voice.midi),
-            double(voice.channel), double(voice.stage), double(voice.held), voice.envelope, voice.bend};
+            double(voice.channel), double(voice.stage), double(voice.held), voice.envelope, voice.bend,
+            double(voice.grains), double(voice.fired), double(voice.grain_frames), double(voice.age_frames),
+            double(voice.first_grain_frames), double(voice.first_audible_frames), double(voice.audible)};
         std::copy(std::begin(entry), std::end(entry), output + size);
-        size += 8;
+        size += kVoiceSize;
     }
-    return size;
+    const double diagnostics[kDiagnosticsSize] = {double(m.dropped_capacity), double(m.dropped_fairness),
+        double(m.grain_frames), double(m.guard_frames), double(m.eligible), double(m.first_grain_max_frames),
+        double(m.first_audible_max_frames), m.peak_guard, m.minimum_guard, m.estimated_energy, m.observed_energy,
+        e.parameters().density_hz, double(e.parameters().allocation)};
+    std::copy(std::begin(diagnostics), std::end(diagnostics), output + size);
+    return size + kDiagnosticsSize;
 }
 }

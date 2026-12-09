@@ -198,19 +198,48 @@ static void realRuntime() {
     UiBlueprint app(a);assert(app.begin());preview::pumpFrame(app);
     assert(preview::saveFramebufferPpm("build/p404/real_amy_host_stage.ppm"));
 #ifdef SMKP4_SOUND_LIBRARY
-    for(uint16_t id:{uint16_t(138),uint16_t(142),uint16_t(128),uint16_t(135)}) {
-        auto* next=button(app.contentObject(),"NEXT >");assert(next);
-        const auto old=a.model().activePatch().id;
-        lv_obj_send_event(next,LV_EVENT_CLICKED,nullptr);
-        assert(a.model().activePatch().id==old);
+    // The current UI uses paginated browsing, then preselection and explicit load.
+    assert(app.navigation().navigateTo(ScreenId::PatchBrowser));preview::pumpFrame(app);
+    auto click = [&](const char* label) {
+        auto* control = button(app.contentObject(), label);
+        assert(control);
+        lv_obj_send_event(control, LV_EVENT_CLICKED, nullptr);
+        preview::pumpFrame(app);
+    };
+    size_t patch_count = 0;
+    const auto* catalog = UiModel::catalog(patch_count);
+    const auto before_browsing = a.model().activePatch().id;
+    click("ALL BANKS");
+    auto expect_page = [&](unsigned page) {
+        char header[48];
+        std::snprintf(header, sizeof(header), "TIMBRES (%u)  |  PAG %u/%u",
+                      unsigned(patch_count), page, unsigned((patch_count + 6) / 7));
+        assert(button(app.contentObject(), header));
+        assert(a.model().activePatch().id == before_browsing);
+    };
+    expect_page(1);
+    click("PAGE >");
+    expect_page(2);
+    click("< PAGE");
+    expect_page(1);
+    click("P4 ROM (AVAIL)");
+    for (uint16_t id : {uint16_t(138), uint16_t(142), uint16_t(128), uint16_t(135)}) {
+        const BlueprintPatchEntry* entry = nullptr;
+        for (size_t i = 0; i < patch_count; ++i) if (catalog[i].id == id) entry = &catalog[i];
+        assert(entry);
+        char label[64];
+        std::snprintf(label, sizeof(label), "%03u %.18s%s", unsigned(id), entry->name,
+                      a.model().isFavorite(id) ? " *" : "");
+        const auto old = a.model().activePatch().id;
+        click(label);
+        assert(a.model().activePatch().id == old);
+        click("CARREGAR JA");
+        assert(a.model().activePatch().id == old);
         r.apply(10011);publish(10011);preview::pumpFrame(app);
-        assert(a.model().activePatch().id==id);
+        assert(a.model().activePatch().id == id && a.lastCommandState() == UiCommandState::Confirmed);
     }
-    auto* prev=button(app.contentObject(),"< PREV");assert(prev);
-    lv_obj_send_event(prev,LV_EVENT_CLICKED,nullptr);r.apply(10011);publish(10011);preview::pumpFrame(app);
-    assert(a.model().activePatch().id==128);
-    a.requestSelectPatch(138);r.apply(10011);publish(10011);preview::pumpFrame(app);
-    assert(button(app.contentObject(),"E.PIANO  |  FM 6-OP  |  ROM DX7"));
+    click("VOLTAR P/ TOCAR >");
+    assert(app.navigation().currentScreen() == ScreenId::Performance);
     assert(preview::saveFramebufferPpm("build/p404/library07_stage.ppm"));
 #endif
     assert(app.navigation().navigateTo(ScreenId::Performance,1));preview::pumpFrame(app);

@@ -39,3 +39,5 @@ details{margin-top:12px}summary{font-size:13px;padding:5px 0 10px}
 @media(max-width:480px){main{width:calc(100% - 16px);margin:16px auto}.source,.knobs{grid-template-columns:repeat(2,minmax(0,1fr))}.scope,.control-panel,.performance{padding:9px}}
 .exports a{color:#ffb786;font:13px ui-monospace,monospace}
 input[type=checkbox]{accent-color:var(--orange)}
+
+#diagnostics { white-space: pre-line; font-variant-numeric: tabular-nums; }

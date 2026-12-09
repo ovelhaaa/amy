@@ -1,4 +1,4 @@
-name: P4my G3 Granular
+name: P4my Granular
 
 on:
   pull_request:
@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: mymindstorm/setup-emsdk@v14
         with:
           version: 4.0.22
@@ -25,6 +27,7 @@ jobs:
           ctest --test-dir build/g3/native --output-on-failure
           python3 labs/granular/lab.py --engine build/g3/native/grain_native fixtures build/g3/fixtures
           python3 labs/granular/build_web.py build/g3/web --fixtures build/g3/fixtures
+          node labs/granular/worklet_test.mjs build/g3/web/grain.wasm
           node labs/granular/equivalence.mjs build/g3/native/grain_native build/g3/web/grain.wasm build/g3/equivalence.json
           python3 labs/granular/lab.py --engine build/g3/native/grain_native benchmark build/g3/benchmark
       - name: ASan and UBSan
@@ -32,6 +35,12 @@ jobs:
           cmake -S labs/granular -B build/g3/sanitized -DCMAKE_CXX_COMPILER=clang++ -DG3_SANITIZE=ON
           cmake --build build/g3/sanitized -j 2
           ctest --test-dir build/g3/sanitized --output-on-failure
+      - name: Audited G3 baseline and paired benchmark
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/g3-baseline" 60fecd6dbeff4591265efab968044161053a4db8
+          python3 labs/granular/baseline.py "$RUNNER_TEMP/g3-baseline" "$PWD/build/g3/baseline"
+          python3 labs/granular/comparisons.py build/g3/native/grain_native build/g3/qualification --baseline build/g3/baseline/native/grain_native
+          python3 labs/granular/comparisons.py build/g3/native/grain_native build/g3/qualification --matrix
       - uses: actions/upload-artifact@v4
         with:
           name: p4my-granular-lab
@@ -39,3 +48,9 @@ jobs:
             build/g3/web
             build/g3/benchmark/benchmark.json
             build/g3/equivalence.json
+            build/g3/qualification
+            build/g3/baseline/fixtures
+            build/g3/baseline/benchmark/benchmark.json
+            build/g3/baseline/equivalence.json
+            build/g3/baseline/provenance.json
+            build/g3/baseline/sanitizers.log
