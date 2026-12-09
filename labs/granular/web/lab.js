@@ -283,6 +283,7 @@ function handle(event) {
     takeName = recordingName;
     takeSession = evaluation({start: recordingStart, frames: msg.count / 2, channels: 2, rate: context.sampleRate, name: takeName});
     recording = false;
+    lockSourceControls();
     $("record").textContent = "Gravar saída";
   }
 }
@@ -307,7 +308,13 @@ async function start() {
       previous.port.close();
     }
     node.port.onmessage = handle;
-    node.onprocessorerror = () => {pendingStats = false; reportError("Falha no processador de áudio");};
+    node.onprocessorerror = () => {
+      pendingStats = false;
+      recording = false;
+      lockSourceControls();
+      $("record").textContent = "Gravar saída";
+      reportError("Falha no processador de áudio");
+    };
     node.connect(context.destination);
     pendingStats = false;
     parameters();
@@ -365,6 +372,10 @@ function finishTake() {
   if ($("record").textContent === "Finalizando…") return;
   send("finish");
   $("record").textContent = "Finalizando…";
+}
+function lockSourceControls() {
+  for (const id of ["start", "pool", "emitters", "file", "root", "demo", "import"])
+    $(id).disabled = recording || !!capture;
 }
 function rebuild() {
   stopReference();
@@ -445,7 +456,13 @@ $("file").addEventListener("change", async () => {
   finally {$("file").value = "";}
 });
 $("play").onclick = () => note(12000, +$("root").value, 110);
-$("stop").onclick = () => {for (const id of held.keys()) off(id); sustain(false);};
+$("stop").onclick = () => {
+  for (const notes of [held, sustained]) {
+    for (const voice of notes.values()) send("off", {id: voice.id, hold: false});
+    notes.clear();
+  }
+  sustain(false);
+};
 $("panic").onclick = panic;
 $("hold").onclick = () => sustain(!hold);
 $("freeze").onclick = () => setControl(20, 1 - values[20]);
@@ -455,6 +472,7 @@ $("record").onclick = () => {
   const buffer = new Float32Array(context.sampleRate * 2 * 60);
   send("record", {buffer}, [buffer.buffer]);
   recording = true;
+  lockSourceControls();
   recordingStart = {preset: settings(), frameSnapshot: latest?.frames ?? null,
     captureMs: capture ? +(performance.now() - capture.started).toFixed(3) : null};
   recordingName = "p4my-grain-" + new Date().toISOString().replaceAll(":", "-");
@@ -523,6 +541,7 @@ $("capture").onclick = async () => {
   if (capture) {
     const result = evaluation();
     capture = undefined;
+    lockSourceControls();
     $("capture").setAttribute("aria-pressed", "false");
     $("capture").textContent = "Capturar sessão";
     $("session").onclick = async () => {
@@ -533,6 +552,7 @@ $("capture").onclick = async () => {
   }
   if (!node || busy || recording) {status("Ative o áudio e aguarde a fonte para capturar."); return;}
   capture = {started: performance.now(), initial: settings(), initialMetrics: latest ?? null, events: [], omitted: 0};
+  lockSourceControls();
   $("capture").setAttribute("aria-pressed", "true");
   $("capture").textContent = "Encerrar captura";
   $("session").onclick = exportSession;

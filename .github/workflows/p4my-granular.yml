@@ -4,7 +4,7 @@ on:
   pull_request:
     paths: ['labs/granular/**', 'smk-p4/components/audio_capture/**', '.github/workflows/p4my-granular.yml']
   push:
-    branches: ['codex/p4my-g3-granular', 'codex/p4my-g31-granular']
+    branches: ['codex/p4my-g3-granular']
   workflow_dispatch:
 
 permissions:

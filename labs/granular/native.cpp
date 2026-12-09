@@ -38,6 +38,7 @@ int main(int argc, char** argv) {
     if (!engine.begin(rate, pool, voices) || !engine.bind({pcm.data(), uint32_t(pcm.size() / channels),
             source_rate, 0, uint8_t(channels), uint8_t(root)})) return 2;
 
+    const unsigned sustain_start = total / 3, sustain_end = total * 2 / 3, sustain_window = rate / 10;
     std::vector<double> times;
     double ll = 0, rr = 0, lr = 0;
     double previous_l = 0, previous_r = 0, max_step = 0, sustain_power = 0;
@@ -55,9 +56,9 @@ int main(int argc, char** argv) {
             for (unsigned i = 0; i < count; ++i) {
                 const double l = output[i * 2], r = output[i * 2 + 1];
                 ll += l * l; rr += r * r; lr += l * r;
-                if (position + i >= total / 3 && position + i < total * 2 / 3) {
+                if (position + i >= sustain_start && position + i < sustain_end) {
                     sustain_power += (l * l + r * r) * .5;
-                    if (++sustain_count == rate / 10) {
+                    if (++sustain_count == sustain_window) {
                         sustain_rms.push_back(std::sqrt(sustain_power / sustain_count));
                         sustain_power = 0;
                         sustain_count = 0;
