@@ -1,27 +1,25 @@
-name: Deploy AMY Studio to GitHub Pages
+name: Build and deploy AMY Studio and Granular Lab
 
 on:
   push:
     branches: [ "main" ]
+  pull_request:
+    paths:
+      - .github/workflows/deploy-pages.yml
+      - labs/granular/**
+      - smk-p4/components/audio_capture/**
   workflow_dispatch:
 
-# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-
-# Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queued.
+# Production runs share one queue. Each PR validates its own artifact.
 concurrency:
-  group: "pages"
+  group: ${{ github.ref == 'refs/heads/main' && 'pages' || format('pages-preview-{0}', github.ref) }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
-  build-and-deploy:
-    if: github.ref == 'refs/heads/main'
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -59,14 +57,55 @@ jobs:
           python3 labs/granular/lab.py --engine build/pages-grain/native/grain_native fixtures build/pages-grain/fixtures
           python3 labs/granular/build_web.py docs/granular --fixtures build/pages-grain/fixtures
 
-      - name: Setup Pages
-        uses: actions/configure-pages@v5
+      - name: Verify the site artifact
+        run: |
+          test -s docs/studio/index.html
+          test -s docs/amy.wasm
+          test -s docs/granular/index.html
+          test -s docs/granular/fixtures/manifest.json
+          node labs/granular/worklet_test.mjs docs/granular/grain.wasm
 
-      - name: Upload artifact
+      - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: 'docs'
+          path: docs
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
 
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Verify published Granular Lab
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          site="${SITE_URL%/}"
+          request() {
+            curl --fail --silent --show-error --location --max-time 15 \
+              --retry 4 --retry-delay 5 --retry-all-errors "$@"
+          }
+
+          request "$site/studio/" --output /dev/null
+          request "$site/granular/" --output /dev/null
+          request "$site/granular/fixtures/manifest.json" --output /dev/null
+          mime=$(request "$site/granular/grain.wasm" --output /dev/null --write-out '%{content_type}')
+          if [[ "${mime%%;*}" != 'application/wasm' ]]; then
+            echo "Unexpected WASM Content-Type: $mime" >&2
+            exit 1
+          fi
+
+          request "$site/granular/build.json?commit=$GITHUB_SHA" \
+            | python3 -c 'import json, os, sys; sys.exit(0 if json.load(sys.stdin)["commit"] == os.environ["GITHUB_SHA"] else "The live lab did not report the deployed commit")'
