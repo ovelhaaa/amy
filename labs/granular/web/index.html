@@ -9,8 +9,8 @@
 <body>
 <main>
   <header class="masthead">
-    <div><span class="brand">P4my / G3</span><h1>Laboratório Granular</h1></div>
-    <div class="engine"><span id="status" role="status">Áudio desligado</span><button id="start" class="primary">Ativar áudio</button></div>
+    <div><span class="brand">P4my / G3.1</span><h1>Laboratório Granular</h1></div>
+    <div class="engine"><span id="status" role="status">Áudio desligado</span><button id="start" class="primary" disabled>Ativar áudio</button></div>
   </header>
   <section class="source" aria-label="Fonte e ajustes">
     <label>Fonte<select id="demo"><option value="choir">Coro sintético</option><option value="harmonic">Harmônicos estéreo</option><option value="pulse">Percussão</option><option value="noise">Ruído filtrado</option></select></label>
@@ -28,12 +28,25 @@
     <div class="region"><label>Início<input id="region-start" type="range" min="0" max="1000" value="0"></label><label>Fim<input id="region-end" type="range" min="0" max="1000" value="1000"></label></div>
     <div class="metrics"><div><span>Nível</span><meter id="level" min="0" max="1" low=".45" high=".82" optimum=".3" value="0"></meter></div><span id="grains">0 / 16 grãos</span><span id="voices">0 emitters</span><span id="drops">0 descartes</span><span id="fires">0 grãos/s</span></div>
   </section>
-  <section class="control-panel"><h2>Controles</h2><div id="primary-controls" class="knobs"></div><details open><summary>Textura e envelope</summary><div id="extra-controls" class="knobs"></div></details></section>
+  <section class="control-panel"><h2>Performance</h2><div id="primary-controls" class="knobs"></div><details><summary>Avançado</summary><div id="extra-controls" class="knobs"></div></details></section>
   <section class="performance" aria-label="Performance e gravação">
     <div class="transport"><button id="play" class="primary">Play</button><button id="stop">Stop</button><button id="hold" aria-pressed="false">Hold</button><button id="freeze" aria-pressed="false">Freeze</button><button id="panic">Panic</button><button id="midi">Web MIDI</button></div>
+    <output id="midi-map" aria-live="polite"></output>
     <div id="keys" class="keyboard" aria-label="Teclado virtual"></div>
-    <div class="exports"><a id="fixture-manifest" href="./fixtures/manifest.json" hidden>Manifesto das fixtures</a><button id="record">Gravar saída</button><button id="wav" disabled>Exportar WAV</button><button id="json">Exportar JSON</button><label class="button file">Importar JSON<input id="import" type="file" accept=".json,application/json"></label></div>
+    <div class="exports"><a id="fixture-manifest" href="./fixtures/manifest.json" hidden>Manifesto das fixtures</a><button id="record">Gravar saída</button><button id="wav" disabled>Exportar WAV</button><button id="json">Exportar preset JSON</button><button id="bundle" disabled>Exportar trio ZIP</button><label class="button file">Importar JSON<input id="import" type="file" accept=".json,application/json"></label></div>
   </section>
+  <section id="ab" class="control-panel" aria-label="Comparação A/B" hidden>
+    <h2>Comparação A/B</h2>
+    <div class="transport"><label>Cenário<select id="ab-case"></select></label>
+      <button id="ab-0">A</button><button id="ab-1">B</button><button id="ab-2">C</button><button id="ab-3">D</button><button id="ab-stop">Parar</button>
+      <label class="check"><input type="checkbox" id="ab-level">Igualar RMS</label>
+    </div>
+  </section>
+  <section class="control-panel"><details><summary>Diagnósticos</summary>
+    <p id="diagnostics">Ative o áudio para medir o DSP.</p>
+    <div class="exports"><button id="capture" aria-pressed="false">Capturar sessão</button>
+      <button id="session">Exportar sessão JSON</button></div>
+  </details></section>
 </main>
 </body>
 </html>

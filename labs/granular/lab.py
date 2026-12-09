@@ -52,6 +52,8 @@ def synthetic(path, kind, rate=48000):
         smooth += .12 * (rng.uniform(-1, 1) - smooth)
         if kind == "sine":
             l = .86 * math.sin(phase)
+        elif kind == "seam":
+            l = .83 * (2 * index / (rate * 2 - 1) - 1)
         elif kind == "coherent":
             l = .98
         elif kind == "impulse":
@@ -73,7 +75,7 @@ def scenario(config, rate, length):
     params = {**base, **config.get("parameters", {})}
     commands = [(0, "seed", (config.get("seed", 73),))]
     for key, value in params.items():
-        if str(int(key)) != str(key) or not 0 <= int(key) <= 21 or not math.isfinite(value):
+        if str(int(key)) != str(key) or not 0 <= int(key) <= 24 or not math.isfinite(value):
             raise ValueError(f"Parâmetro inválido {key}")
         commands.append((0, "param", (key, value)))
     if "region" in config:
@@ -86,7 +88,7 @@ def scenario(config, rate, length):
         notes = config.get("notes", [60])
         events = [[0, "on", i, 0, pitch, 110] for i, pitch in enumerate(notes)]
         events += [[config["seconds"] * .75, "off", i] for i in range(len(notes))]
-    sizes = {"param": 2, "on": 4, "off": 1, "bend": 2, "sustain": 2, "region": 2, "panic": 0, "state": 0}
+    sizes = {"param": 2, "on": 4, "off": 1, "bend": 2, "bend_channel": 2, "sustain": 2, "region": 2, "panic": 0, "state": 0}
     for seconds, action, *args in events:
         if action not in sizes or len(args) != sizes[action] or not 0 <= seconds <= config["seconds"]:
             raise ValueError(f"Evento inválido {action}")
@@ -123,10 +125,26 @@ def render(exe, source_path, out, config):
     result = json.loads(result.stdout)
     fields = ("frames", "fired", "ended", "dropped", "clipped", "saturated", "rejected_notes", "active",
               "peak_active", "emitters", "peak", "power", "compensation", "scan_frame", "pool", "freeze")
-    result["metrics"] = dict(zip(fields, result.pop("checkpoints")[-1]))
+    checkpoints = result.pop("checkpoints")
+    result["metrics"] = dict(zip(fields, checkpoints[-1]))
+    if len(checkpoints[-1]) > 16 + checkpoints[-1][7] * 7 + checkpoints[-1][9] * 8:
+        labels = ("dropped_capacity", "dropped_fairness", "grain_frames", "guard_frames", "eligible",
+                  "first_grain_max_frames", "first_contribution_max_frames", "peak_guard",
+                  "minimum_guard", "estimated_energy", "observed_energy", "requested_density", "allocation")
+        def telemetry(state):
+            base = 16 + state[7] * 7
+            end = base + 15 * state[9]
+            voices = ("identity", "slot", "midi", "channel", "stage", "held", "envelope", "bend",
+                      "grains", "fired", "grain_frames", "age_frames", "first_grain_frames",
+                      "first_contribution_frames", "audible")
+            return {**dict(zip(fields, state)), **dict(zip(labels, state[end:])),
+                    "voices": [dict(zip(voices, state[i:i+15])) for i in range(base, end, 15)]}
+        result["metrics"] = telemetry(checkpoints[-1])
+        result["checkpoints"] = [telemetry(state) for state in checkpoints[:-1]]
     return {"source": source_path.name, "source_pcm_sha256": sha(pcm), "output": out.name, "pcm_sha256": sha(audio),
             "source_rate": source_rate, "channels": channels, "rate": rate, "pool": pool, "emitters": emitters,
-            "config": config, "scenario": commands.splitlines(), **result}
+            "config": config, "scenario": commands.splitlines(),
+            "wav_sha256": sha(out.read_bytes()), "scenario_sha256": sha(commands.encode("ascii")), **result}
 
 
 def fixture_cases():
@@ -183,6 +201,8 @@ def batch(exe, directory, benchmark):
     else:
         for name, kind, config in fixture_cases():
             manifest.append(render(exe, directory / f"source-{kind}.wav", directory / f"{name}.wav", config))
+        from comparisons import fixtures
+        manifest.extend(fixtures(exe, directory))
     (directory / ("benchmark.json" if benchmark else "manifest.json")).write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 

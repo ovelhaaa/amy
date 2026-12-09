@@ -1,5 +1,7 @@
 """Build a self-contained static laboratory with Emscripten 4.0.22."""
 import argparse
+import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -17,6 +19,19 @@ def build(output, compiler, fixtures=None):
                "-I", str(CORE), str(HERE / "wasm.cpp"), str(CORE / "granular_engine.cpp"),
                "-o", str(output / "grain.wasm")]
     subprocess.run(command, check=True)
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=HERE, capture_output=True, text=True)
+    compiler_version = subprocess.check_output([compiler, "--version"], text=True).splitlines()[0]
+    relevant = [*sorted((HERE / "web").glob("*")), HERE / "wasm.cpp", HERE / "control.h",
+                *sorted(CORE.glob("granular_engine.*"))]
+    digest = hashlib.sha256()
+    for path in relevant:
+        if path.is_file():
+            digest.update(path.name.encode("utf-8") + b"\0" + path.read_bytes())
+    (output / "build.json").write_text(json.dumps({
+        "target": "WASM", "dsp": "G3.1", "commit": commit.stdout.strip() or None,
+        "compiler": compiler_version, "sourceSha256": digest.hexdigest(),
+        "wasmSha256": hashlib.sha256((output / "grain.wasm").read_bytes()).hexdigest()
+    }, indent=2) + "\n", encoding="utf-8")
     for path in (HERE / "web").iterdir():
         if path.is_file():
             shutil.copy2(path, output / path.name)
