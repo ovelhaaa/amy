@@ -1,3 +1,8 @@
+## P4my G4 - Performance granular
+
+No perfil opt-in `guition-editor-8-bench-granular-g3`, abra SAMPLE, carregue uma fonte e selecione GRAIN.
+Consulte o [manual](../docs/G4_MANUAL.md), os [resultados](../docs/G4_TEST_RESULTS.md) e o [roteiro de bancada](../docs/G4_HARDWARE_QUALIFICATION.md).
+
 ## P4my G3 · GRAIN
 
 O perfil seco `guition-editor-8-bench-granular-g3` habilita GRAIN a 48 kHz com

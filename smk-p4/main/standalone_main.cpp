@@ -495,7 +495,9 @@ extern "C" void app_main() {
     }
 #endif
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
-    if (ui_ready) smk::p4::sample::beginSamplePanel(capture_error == ESP_OK);
+    if (ui_ready) smk::p4::sample::beginSamplePanel(capture_error == ESP_OK, [] {
+        runtime.commands().panic();
+    });
 #endif
     TickType_t last_report = xTaskGetTickCount();
     for (;;) {

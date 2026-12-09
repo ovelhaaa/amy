@@ -20,6 +20,16 @@ static void render(Engine& e, unsigned count, unsigned block = 256) {
 }
 
 int main() {
+    using smk::p4::grain::harmonicDetune;
+    constexpr uint16_t c_major = 0xab5;
+    constexpr uint16_t c_minor_chord = (1 << 0) | (1 << 3) | (1 << 7);
+    CHECK(harmonicDetune(60, 3.2f, 5, c_major) == 4);
+    CHECK(harmonicDetune(60, 4.1f, 5, c_minor_chord) == 3);
+    CHECK(harmonicDetune(60, -5.2f, 6, c_minor_chord) == -5);
+    CHECK(harmonicDetune(60, 7, 0, c_minor_chord) == 0);
+    CHECK(harmonicDetune(60, 7, 12, 0) == 0);
+    CHECK(harmonicDetune(61, .4f, .5f, c_minor_chord) == 0);
+    CHECK(harmonicDetune(60.5f, 2.1f, 5, c_minor_chord) == 2.5f);
     std::vector<int16_t> pcm(12001, 20000);
     const View view{pcm.data(), uint32_t(pcm.size()), 48000, 0, 1, 60};
     Engine a, b;
@@ -29,6 +39,32 @@ int main() {
         CHECK(e.bind(view));
         e.seed(83);
     };
+    const auto verifyHarmonicGrains = [&](PitchSpread mode, uint16_t scale, uint16_t chord, uint16_t expected) {
+        Engine engine;
+        configure(engine);
+        auto controls = engine.parameters();
+        controls.pitch_spread = 12;
+        controls.spread = mode;
+        controls.size_ms = 400;
+        controls.density_hz = 28;
+        engine.parameters(controls);
+        engine.scaleMask(scale);
+        CHECK(engine.note(1, 0, 60, 100, 0, 0, chord));
+        render(engine, 10000);
+        smk::p4::grain::GrainState grains[16];
+        const unsigned count = engine.snapshot(grains, 16);
+        CHECK(count > 2);
+        for (unsigned i = 0; i < count; ++i) {
+            const auto& grain = grains[i];
+            const float midi = 60 + 12 * std::log2(grain.distance / grain.duration);
+            const int rounded = int(std::lround(midi));
+            CHECK(std::abs(midi - rounded) < .001f && expected & (1u << (rounded % 12)));
+        }
+    };
+    verifyHarmonicGrains(PitchSpread::Scale, c_major, 0, c_major);
+    verifyHarmonicGrains(PitchSpread::Scale, c_minor_chord, 0, c_minor_chord);
+    verifyHarmonicGrains(PitchSpread::Chord, c_major, c_minor_chord, c_minor_chord);
+
     configure(a);
     configure(b);
     auto p = a.parameters();

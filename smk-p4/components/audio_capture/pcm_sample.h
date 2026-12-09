@@ -263,9 +263,22 @@ enum class Engine : uint8_t { Amy, Pcm
 enum class Action : uint8_t { Amy, Pcm, Play, Stop, Reverse, Root, Knob, Gate,
                               Loop, Vintage, Cubic, Curve, Dither, Saturation, Playback
 #ifdef CONFIG_SMKP4_GRANULAR_G3
-    , Granular, GrainFreeze, GrainKnob
+    , Granular, GrainFreeze, GrainKnob, GrainReverse, GrainPlay, GrainHold
 #endif
 };
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+inline constexpr unsigned kGrainPool = 16, kGrainEmitters = 4, kGrainKnobs = 8, kGrainPages = 3;
+struct GrainMarker {
+    uint16_t start = 0, cursor = 0;
+    uint8_t emitter = 0, life = 0;
+    bool reverse = false;
+};
+struct GrainVisual {
+    uint32_t generation = 0;
+    uint8_t count = 0;
+    GrainMarker markers[kGrainPool]{};
+};
+#endif
 struct Command { Action action; uint8_t id = 0, value = 0; uint32_t generation = 0; };
 struct Status {
     Engine engine = Engine::Amy, requested = Engine::Amy;
@@ -282,10 +295,16 @@ struct Status {
 #ifdef CONFIG_SMKP4_GRANULAR_G3
     uint64_t grain_fired = 0, grain_dropped = 0, grain_saturated = 0, grain_clipped = 0;
     uint64_t grain_capacity_drops = 0, grain_fairness_drops = 0;
-    uint32_t grain_render_max_us = 0, grain_first_max_frames = 0;
+    uint32_t grain_render_max_us = 0, grain_first_max_frames = 0, grain_visual_drops = 0;
+    uint64_t grain_frames = 0;
+    float grain_density_hz = 0;
     unsigned grains = 0, grain_peak = 0, grain_pool = 0;
     float grain_rms = 0, grain_pcm_peak = 0, grain_gain = 1, grain_render_mean_us = 0;
-    bool frozen = false;
+    uint8_t grain_controls[kGrainKnobs * kGrainPages]{};
+    uint8_t grain_root = 60;
+    uint32_t grain_region_start = 0, grain_region_end = 0;
+    float grain_position = 0, grain_spray = 0, grain_guard = 1;
+    bool frozen = false, grain_holding = false, grain_sustain = false, grain_audition = false;
 #endif
     uint8_t midi_note = 0;
     double position = 0, ratio = 1;
@@ -316,6 +335,9 @@ private:
 
 inline Samples samples;
 inline Pipe<Command, 17> commands;
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+inline Pipe<GrainVisual, 3> grain_visuals;
+#endif
 inline std::atomic<bool> stop_requested{false};
 inline Status confirmed; // Control task only. Updated from the Audio Owner snapshot.
 inline unsigned command_drops = 0; // Control task only.
