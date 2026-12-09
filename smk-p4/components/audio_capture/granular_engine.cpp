@@ -335,7 +335,7 @@ bool Engine::fire(unsigned index, unsigned reserved, unsigned share) {
     ++emitter.grains;
     emitter.continuous_grains += grain.continuous_pitch;
     if (!emitter.fired++) {
-        emitter.first_grain_frames = unsigned(metrics_.frames - emitter.started_at);
+        emitter.first_grain_frames = unsigned(std::min<uint64_t>(UINT32_MAX, metrics_.frames - emitter.started_at));
         metrics_.first_grain_max_frames = std::max(metrics_.first_grain_max_frames, emitter.first_grain_frames);
     }
     ++metrics_.fired;
@@ -468,7 +468,7 @@ void Engine::tick(float& left, float& right) {
         if (!emitter.audible && std::max(std::abs(emitter.last_l), std::abs(emitter.last_r)) *
             gain_ * kHeadroom >= 32.768f) {
             emitter.audible = true;
-            emitter.first_audible_frames = unsigned(metrics_.frames - emitter.started_at);
+            emitter.first_audible_frames = unsigned(std::min<uint64_t>(UINT32_MAX, metrics_.frames - emitter.started_at));
             metrics_.first_audible_max_frames = std::max(metrics_.first_audible_max_frames, emitter.first_audible_frames);
         }
         left += emitter.last_l;
