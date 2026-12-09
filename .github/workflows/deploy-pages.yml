@@ -18,6 +18,7 @@ concurrency:
 
 jobs:
   build-and-deploy:
+    if: github.ref == 'refs/heads/main'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -49,6 +50,14 @@ jobs:
           cp -r tools/amy-studio/js/* docs/studio/js/
           # Ensure relative script references in docs/studio/index.html
           sed 's|/docs/enable-threads.js|../enable-threads.js|g; s|/docs/amy.js|../amy.js|g' tools/amy-studio/index.html > docs/studio/index.html
+
+      - name: Add P4my Granular Lab
+        run: |
+          cmake -S labs/granular -B build/pages-grain/native -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/pages-grain/native -j 2
+          ctest --test-dir build/pages-grain/native --output-on-failure
+          python3 labs/granular/lab.py --engine build/pages-grain/native/grain_native fixtures build/pages-grain/fixtures
+          python3 labs/granular/build_web.py docs/granular --fixtures build/pages-grain/fixtures
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
