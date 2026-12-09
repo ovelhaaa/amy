@@ -1,0 +1,7 @@
+# G3.1 · Scheduler
+
+Density continua em grãos/s solicitados por emitter. Regular, Random e Jitter mantêm seus intervalos da G3. Uma tentativa ultrapassada é descartada e o relógio segue. Apenas o primeiro grão admite uma tentativa antecipada quando encontra vaga. O motor gira a ordem de visita, com até oito emitters e até 64 slots no laboratório. A política mantém a fase dos disparos e o Jitter. O custo de busca é limitado pela capacidade.
+
+O snapshot distingue capacidade de justiça, incluindo reservas. A taxa efetiva do navegador é a diferença de disparos aceitos dividida pelos frames transcorridos entre snapshots. Utilização média é a soma da ocupação por frame dividida pelos frames renderizados e pela capacidade. A média por emitter usa sua idade na ocupação atual do slot. A latência começa no Note On entregue ao DSP. Primeiro grão e primeira contribuição acima de −60 dBFS usam o relógio em frames. A contribuição isolada inclui fonte, velocity, envelope, janela, pan e ganho do motor antes da compensação e do guard. Ela serve como sinal comparativo, com audição dependente do contexto.
+
+A CLI registra o estado em checkpoints. As fixtures cobrem drone, acordes escalonados, retorno à monofonia, grãos longos, pedal e estresse. Reclaim de grão individual permanece em zero. A política de reserva foi escolhida pela resposta observada nas entradas progressivas e pela ocupação em monofonia. Ouça as três versões com o mesmo material em A/B.
