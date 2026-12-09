@@ -30,7 +30,7 @@ void verifyObjectTreeBounds(lv_obj_t* obj, ScreenId screen, uint8_t tab,
     if (lv_obj_check_type(obj, &lv_label_class)) {
         const char* txt = lv_label_get_text(obj);
         if (txt) {
-            if (std::strcmp(txt, "UI DEMO") == 0) {
+            if (std::strcmp(txt, "P4my SIM") == 0 || std::strcmp(txt, "UI DEMO") == 0) {
                 found_demo_badge = true;
             }
             if (std::strcmp(txt, "AVAIL") == 0 || std::strcmp(txt, "PLAN") == 0 ||
