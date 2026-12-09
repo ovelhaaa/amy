@@ -21,9 +21,9 @@ const sample::Status& block() {
     return runtime.snapshot().sample_engine;
 }
 
-void send(sample::Action action, uint8_t value = 0) {
+void send(sample::Action action, uint8_t value = 0, uint8_t id = 0) {
     sample::confirmed = runtime.snapshot().sample_engine;
-    assert(sample::request(action, value));
+    assert(sample::request(action, value, id));
 }
 
 void midi(uint8_t status, uint8_t id, uint8_t value) {
@@ -185,6 +185,39 @@ int main() {
     assert(block().playing);
     runtime.usbInput().commands.panic();
     assert(!block().playing && block().grains == 0);
+    send(sample::Action::GrainHold, 1);
+    assert(block().grain_holding);
+    midi(0x90, 60, 100);
+    midi(0xb0, 64, 127);
+    midi(0x80, 60, 0);
+    block();
+    assert(runtime.snapshot().active_notes == 1);
+    midi(0xb0, 64, 0);
+    assert(!block().grain_sustain && runtime.snapshot().active_notes == 1);
+    send(sample::Action::GrainHold, 0);
+    assert(!block().grain_holding && runtime.snapshot().active_notes == 0);
+    send(sample::Action::GrainHold, 1);
+    midi(0x90, 62, 100);
+    midi(0xb0, 64, 127);
+    midi(0x80, 62, 0);
+    assert(block().grain_sustain && runtime.snapshot().active_notes == 1);
+    send(sample::Action::GrainHold, 0);
+    assert(!block().grain_holding && runtime.snapshot().active_notes == 1);
+    midi(0xb0, 64, 0);
+    block();
+    assert(runtime.snapshot().active_notes == 0);
+    send(sample::Action::GrainKnob, 45, 13);
+    assert(block().grain_controls[13] == 45);
+    send(sample::Action::GrainReverse);
+    assert(block().grain_controls[13] == 127);
+    send(sample::Action::GrainReverse);
+    assert(block().grain_controls[13] == 45);
+    send(sample::Action::GrainHold, 1);
+    assert(block().grain_holding);
+    for (unsigned i = 0; i < 16; ++i) send(sample::Action::GrainHold, 1);
+    assert(!sample::request(sample::Action::GrainHold, 1));
+    runtime.commands().panic();
+    assert(!block().grain_holding && !block().playing && block().grains == 0);
     midi(0x90, 67, 100);
     assert(block().playing);
     send(sample::Action::Amy);
