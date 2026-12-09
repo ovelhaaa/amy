@@ -8,10 +8,13 @@ namespace smk::p4::grain {
 enum class Window : uint8_t { Hann, Triangle, Trapezoid, Pluck };
 enum class Schedule : uint8_t { Regular, Random, Jitter };
 enum class Edge : uint8_t { Wrap, Clamp, Reflect, Fade, SmoothWrap };
-enum class PitchSpread : uint8_t { Continuous, Semitone, Octave, FifthOctave, Unison, Fifth };
+enum class PitchSpread : uint8_t { Continuous, Semitone, Octave, FifthOctave, Unison, Fifth, Scale, Chord };
 enum class Energy : uint8_t { Fixed, Estimated, Measured, Dynamics };
 enum class Allocation : uint8_t { Fixed, Fair, Reserve };
 enum class Distribution : uint8_t { Uniform, Triangle, Centered };
+
+// A bounded pitch-class set supplied by the caller. Zero means no context.
+float harmonicDetune(float note, float proposed, float limit, uint16_t mask);
 
 struct Parameters {
     float position = .35f, size_ms = 105, density_hz = 21, spray = .08f;
@@ -70,11 +73,14 @@ public:
     // Single render owner. Caller retains immutable PCM until the next bind.
     bool bind(sample::View view);
     bool region(uint32_t begin, uint32_t end);
+    void root(uint8_t note) { if (note < 128) sample_.root = note; }
     sample::Region region() const { return region_; }
     void parameters(Parameters p);
     const Parameters& parameters() const { return params_; }
     void seed(uint32_t value);
-    bool note(uint64_t identity, uint8_t channel, uint8_t midi, uint8_t velocity, int16_t bend = 0, uint32_t source = 0);
+    void scaleMask(uint16_t mask) { scale_mask_ = mask & 0xfff; }
+    bool note(uint64_t identity, uint8_t channel, uint8_t midi, uint8_t velocity, int16_t bend = 0,
+              uint32_t source = 0, uint16_t chord_mask = 0);
     void off(uint64_t identity, bool hold = false);
     void bend(uint64_t identity, int16_t value);
     void bendChannel(uint8_t channel, int16_t value, uint32_t source = 0);
@@ -103,6 +109,7 @@ private:
         double pitch_ratio = 1, pitch_step = 0;
         float last_l = 0, last_r = 0, tail_l = 0, tail_r = 0, tail = 0;
         unsigned grains = 0, continuous_grains = 0;
+        uint16_t chord_mask = 0;
         uint8_t channel = 0, midi = 0;
         bool active = false, held = false, releasing = false;
         sample::Envelope shape;
@@ -138,6 +145,7 @@ private:
     std::array<bool, 16> sustain_{};
     unsigned rate_ = 0, attack_ = 1, release_ = 1, capacity_ = 0, emitter_limit_ = 0, rotation_ = 0;
     uint32_t seed_ = 1, random_ = 1;
+    uint16_t scale_mask_ = 0;
     float smoothing_ = 0, energy_alpha_ = 0, position_ = 0, scan_ = 0, density_ = 0, gain_ = 0, pitch_ = 0;
     float guard_ = 1, energy_ = 0, hold_l_ = 0, hold_r_ = 0, last_l_ = 0, last_r_ = 0, tail_ = 0, tail_step_ = 0;
     double scan_offset_ = 0, source_ratio_ = 1;

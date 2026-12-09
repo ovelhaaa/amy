@@ -5,7 +5,7 @@
 
 namespace smk::p4::amy {
 
-enum class MidiControlKind : uint8_t { CC, PadOn, PadOff, Transport };
+enum class MidiControlKind : uint8_t { CC, PadOn, PadOff, Transport, GrainPadOn, GrainPadOff };
 
 struct MidiControlEvent {
     uint32_t timestamp_ms = 0;

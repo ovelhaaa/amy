@@ -39,10 +39,15 @@ struct Notes {
     uint8_t notes[4]{},count=0,quantized=0;
     uint16_t mask=0;bool in_scale=false;Error error=Error::None;
 };
+inline uint16_t scaleMask(uint8_t root, uint8_t scale) {
+    if (root >= 12 || scale >= sizeof kScales / sizeof *kScales) return 0;
+    const unsigned mask = kScales[scale];
+    return uint16_t(((mask << root) | (mask >> (12 - root))) & 0xfff);
+}
 inline Notes transform(uint8_t input,Config c) {
     Notes r{};r.quantized=input;
     if(input>127 || !valid(c)) {r.error=Error::Configuration;return r;}
-    for(unsigned pc=0;pc<12;++pc)if(kScales[c.scale]&(1u<<((pc+12-c.root)%12)))r.mask|=uint16_t(1u<<pc);
+    r.mask=scaleMask(c.root,c.scale);
     auto inside=[&](int n){return n>=0 && n<128 && (r.mask&(1u<<(n%12)));};
     r.in_scale=inside(input);int q=input;
     if(c.scale_on && !r.in_scale) {

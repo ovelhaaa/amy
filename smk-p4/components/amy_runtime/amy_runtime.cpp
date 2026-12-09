@@ -145,6 +145,9 @@ void Runtime::end() {
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
     router_.reset();
     state_.sample_engine = router_.status();
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+    usb_.setGrainActive(false);
+#endif
 #endif
     if(started_) { silence(); amy_stop(); started_=false; }
     state_.ready=false; state_.active_notes=0;
@@ -192,7 +195,17 @@ void Runtime::note(unsigned slot,uint8_t velocity) {
     if (router_.sampled()) {
 #ifdef CONFIG_SMKP4_SAMPLE_G2
         const uint64_t identity = (uint64_t(groups_[v.group].identity) << 8) | slot;
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+        uint16_t chord_mask = 0;
+        const auto& group = groups_[v.group];
+        if (velocity && router_.granular() && group.configuration.chord_on && group.count > 1) {
+            for (unsigned i = 0; i < group.count; ++i)
+                chord_mask |= uint16_t(1u << (group.notes[i] % 12));
+        }
+        router_.note(identity, v.pitch, velocity, v.usb ? bend_[v.channel] : 0, v.channel, chord_mask);
+#else
         router_.note(identity, v.pitch, velocity, v.usb ? bend_[v.channel] : 0, v.channel);
+#endif
 #else
         router_.note(slot, v.pitch, velocity, v.usb ? bend_[v.channel] : 0);
 #endif
@@ -422,9 +435,13 @@ void Runtime::applyUsb(uint32_t now_ms) {
             const unsigned found=findGroup(NoteOrigin::UsbDirect,c.channel,uint8_t(c.id));
             if(off) {
                 if(found<kVoices) {
-                    auto& g=groups_[found];g.held=false;g.sustained=sustain_[c.channel];
+                    bool sustained = sustain_[c.channel];
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+                    sustained = sustained || router_.grainHolding();
+#endif
+                    auto& g=groups_[found];g.held=false;g.sustained=sustained;
                     for(unsigned i=0;i<kVoices;++i)if(voices_[i].used && voices_[i].group==found)voices_[i].held=false;
-                    if(!sustain_[c.channel])releaseGroup(found);
+                    if(!sustained)releaseGroup(found);
                 }
             } else {
                 if(latency>=kLeaseMs)continue;
@@ -437,6 +454,9 @@ void Runtime::applyUsb(uint32_t now_ms) {
                 sustain_[c.channel]=c.value>=64;
                 if(!sustain_[c.channel]) for(unsigned i=0;i<kVoices;++i) {
                     const auto& v=voices_[i];
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+                    if (router_.grainHolding() && v.used && groups_[v.group].origin == NoteOrigin::UsbDirect) continue;
+#endif
                     if(v.used && v.usb && v.channel==c.channel && !v.held) release(i);
                 }
             } else if(c.id==120 || c.id==123) {
@@ -1016,15 +1036,31 @@ void Runtime::serviceEngine() {
     const bool stop = sample::stop_requested.exchange(false, std::memory_order_acq_rel);
     // Stop is an out-of-band barrier for commands already queued across tasks.
     if (stop) router_.command({sample::Action::Stop});
-    if (router_.beginBlock() || (stop && router_.sampled())) {
+    const bool began = router_.beginBlock();
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+    usb_.setGrainActive(router_.granular());
+#endif
+    if (began || (stop && router_.sampled())) {
         // Both musical mailboxes invalidate the previous owner generation.
         silence();
         state_.generation = commands_.panic();
         usb_generation_ = usb_.commands.panic();
     }
     sample::Command command;
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+    const bool holding = router_.grainHolding();
+#endif
     for (unsigned i = 0; i < 16 && sample::commands.pop(command); ++i)
         router_.command(command);
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+    if (holding && !router_.grainHolding()) {
+        for (unsigned i = 0; i < kVoices; ++i) {
+            const auto& v = voices_[i];
+            if (v.used && groups_[v.group].origin == NoteOrigin::UsbDirect && !v.held && !sustain_[v.channel])
+                release(i);
+        }
+    }
+#endif
 }
 #endif
 
@@ -1258,6 +1294,8 @@ const int16_t* Runtime::render() {
         pcm = sample_pcm_;
 #ifdef CONFIG_SMKP4_GRANULAR_G3
         const auto grain_start = router_.granular() ? musicalTimeUs() : 0;
+        if (router_.granular())
+            router_.grainScaleMask(harmony::scaleMask(state_.harmony.root, state_.harmony.scale));
 #endif
         router_.render(pcm, kBlockFrames);
 #ifdef CONFIG_SMKP4_GRANULAR_G3
@@ -1309,7 +1347,13 @@ const int16_t* Runtime::render() {
 #endif
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
     router_.finishBlock(pcm, kBlockFrames);
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+    router_.publishGrainVisual(kBlockFrames);
+#endif
     state_.sample_engine = router_.status();
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+    state_.sample_engine.grain_sustain = state_.sustain_active;
+#endif
 #endif
     state_.peak=peak; ++state_.blocks; state_.oom_count=amy_get_oom_count();
     return pcm;

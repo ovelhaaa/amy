@@ -578,6 +578,27 @@ void serviceCaptureConsole() {
 }
 
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+bool readRecordingControls(RecordingControls& result) {
+    Status current;
+    if (!status_queue || xQueuePeek(status_queue, &current, 0) != pdTRUE) return false;
+    const bool pinned = sample::confirmed.sample.frames && sample::confirmed.sample.origin == sample::Origin::Recording;
+    const bool card_failed = current.card == SdState::Failed;
+    const int card_error = !card_failed ? 0 : current.sd.file_error ? current.sd.file_error :
+        current.sd.mount != ESP_OK ? current.sd.mount : current.sd.cleanup;
+    result = {current.seconds, kMaxSeconds, current.codec, current.rx,
+              int(current.command_error != Error::None ? current.command_error : current.error), card_error,
+              current.codec == ESP_OK && current.rx == ESP_OK,
+              current.state == State::Recording || current.state == State::Armed,
+              current.take.valid, pinned, current.saving};
+    return true;
+}
+
+bool requestRecording(Command command) {
+    if (commands && xQueueSend(commands, &command, 0) == pdTRUE) return true;
+    ++sample::command_drops;
+    return false;
+}
+
 bool requestLibrary(LibraryAction action, unsigned index, unsigned revision) {
     const LibraryCommand request{action, index, revision};
     if (commands && library_queue && xQueueSend(library_queue, &request, 0) == pdTRUE) return true;

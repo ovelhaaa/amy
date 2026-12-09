@@ -124,7 +124,7 @@ void Engine::parameters(Parameters p) {
     p.window = choice(p.window, Window::Pluck);
     p.schedule = choice(p.schedule, Schedule::Jitter);
     p.edge = choice(p.edge, Edge::SmoothWrap);
-    p.spread = choice(p.spread, PitchSpread::Fifth);
+    p.spread = choice(p.spread, PitchSpread::Chord);
     p.energy = choice(p.energy, Energy::Dynamics);
     p.allocation = choice(p.allocation, Allocation::Reserve);
     if (!p.legacy_position && p.position != params_.position && region_.size() > 1) {
@@ -159,7 +159,24 @@ float Engine::spread() {
     return first * second;
 }
 
-bool Engine::note(uint64_t id, uint8_t channel, uint8_t midi, uint8_t velocity, int16_t bend_value, uint32_t source) {
+float harmonicDetune(float note, float proposed, float limit, uint16_t mask) {
+    if (!mask || !std::isfinite(note) || !std::isfinite(proposed) || !std::isfinite(limit) ||
+        note < -24 || note > 151 || limit <= 0) return 0;
+    limit = std::min(limit, 12.f);
+    const int first = std::max(0, int(std::ceil(note - limit)));
+    const int last = std::min(127, int(std::floor(note + limit)));
+    float best = 0, distance = 32;
+    for (int candidate = first; candidate <= last; ++candidate) {
+        if (!(mask & (1u << (candidate % 12)))) continue;
+        const float detune = candidate - note;
+        const float difference = std::abs(detune - proposed);
+        if (difference < distance) { best = detune; distance = difference; }
+    }
+    return best;
+}
+
+bool Engine::note(uint64_t id, uint8_t channel, uint8_t midi, uint8_t velocity, int16_t bend_value,
+                  uint32_t source, uint16_t chord_mask) {
     if (!sample_ || !rate_ || channel >= 16 || midi >= 128 || velocity >= 128) return false;
     if (!velocity) {
         off(id);
@@ -205,6 +222,7 @@ bool Engine::note(uint64_t id, uint8_t channel, uint8_t midi, uint8_t velocity, 
     slot->started_at = metrics_.frames;
     slot->channel = channel;
     slot->midi = midi;
+    slot->chord_mask = chord_mask & 0xfff;
     slot->velocity = velocity / 127.f;
     slot->bend = std::clamp<int>(bend_value, -8192, 8191) / 4096.f;
     slot->active = slot->held = true;
@@ -301,6 +319,10 @@ bool Engine::fire(unsigned index, unsigned reserved, unsigned share) {
     if (params_.spread == PitchSpread::Fifth)
         detune = params_.pitch_spread >= 7 && std::abs(detune) >= 3.5f ? std::copysign(7.f, detune) : 0;
 
+    if (params_.spread == PitchSpread::Scale || params_.spread == PitchSpread::Chord) {
+        const auto mask = params_.spread == PitchSpread::Scale ? scale_mask_ : emitter.chord_mask;
+        detune = harmonicDetune(emitter.midi + pitch_, detune, params_.pitch_spread, mask);
+    }
     grain.direction = uniform() < params_.reverse ? -1 : 1;
     const float semitones = emitter.midi - sample_.root + pitch_ + emitter.bend + detune;
     grain.step = grain.direction * source_ratio_ * std::exp2(semitones / 12);

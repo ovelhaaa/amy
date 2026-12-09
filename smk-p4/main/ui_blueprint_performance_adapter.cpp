@@ -3,6 +3,9 @@
 #endif
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
 #include "sample_midi.h"
+#if defined(CONFIG_SMKP4_GRANULAR_G3) && defined(CONFIG_SMKP4_CAPTURE_GUITION_JC4880P443C_I_W)
+#include "sample_library.h"
+#endif
 #endif
 #include "ui_blueprint_performance_adapter.h"
 #include "performance_factory_routes.h"
@@ -527,6 +530,9 @@ UiCommandResult UiBlueprintPerformanceAdapter::requestPanic() {
     return result(UiCommandState::Requested,"panic","PANIC REQUESTED; OWNER CANCELS ALL SOURCES");
 }
 const char* UiBlueprintPerformanceAdapter::midiBankName() const {
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+    if (sample::confirmed.engine == sample::Engine::Granular) return sample::kGrainPageNames[sample::grain_midi_page];
+#endif
     static constexpr const char* names[]{"VIRTUAL A / MACROS", "VIRTUAL B / OSC-FM", "VIRTUAL C / ENVELOPES", "VIRTUAL D / FX"};
     return midi_legacy_ ? (midi_view_b_ ? "KNOBS B / FX" : "KNOBS A / MACROS") : names[midi_bank_];
 }
@@ -649,6 +655,22 @@ void UiBlueprintPerformanceAdapter::resetPickup(const char* id) {
 void UiBlueprintPerformanceAdapter::midiKnobText(unsigned knob,char* text,unsigned size) const {
     if(!size || knob>=8) return;
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+    if (sample::confirmed.engine == sample::Engine::Granular) {
+        const unsigned id = sample::grain_midi_page * sample::kGrainKnobs + knob;
+        const auto state = sample::grain_midi.state(knob);
+        const char* pickup = state == performance::PickupState::Captured ? "PICKUP OK" :
+            state == performance::PickupState::ApproachingFromBelow ? "TURN RIGHT" :
+            state == performance::PickupState::ApproachingFromAbove ? "TURN LEFT" : "WAITING";
+        if (state == performance::PickupState::Waiting)
+            std::snprintf(text, size, "K%u %s | %u %s", knob + 1,
+                          sample::kGrainControlNames[id], sample::confirmed.grain_controls[id], pickup);
+        else
+            std::snprintf(text, size, "K%u %s | %u / %u %s", knob + 1, sample::kGrainControlNames[id],
+                          sample::confirmed.grain_controls[id], sample::grain_midi.physical(knob), pickup);
+        return;
+    }
+#endif
     if (sample::confirmed.engine == sample::Engine::Pcm) {
         const unsigned id = knob + (midi_view_b_ ? 8 : 0);
         const auto& parameters = sample::confirmed.parameters;
@@ -804,15 +826,24 @@ void UiBlueprintPerformanceAdapter::midiObservationText(char* text,unsigned size
         return;
     }
     const auto& e=midi_last_input_;
+    const bool note = e.kind == amy::MidiControlKind::PadOn || e.kind == amy::MidiControlKind::PadOff ||
+        e.kind == amy::MidiControlKind::GrainPadOn || e.kind == amy::MidiControlKind::GrainPadOff;
     std::snprintf(text,size,"PHYSICAL KNOBS %c  |  PHYSICAL PADS %c  |  CH %02u / %s %u / VALUE %u",
-        midi_knob_bank_,midi_pad_bank_,e.channel+1,
-        e.kind==amy::MidiControlKind::PadOn || e.kind==amy::MidiControlKind::PadOff ? "NOTE" : "CC",
+        midi_knob_bank_,midi_pad_bank_,e.channel+1,note ? "NOTE" : "CC",
         e.controller,e.value);
 }
 
 void UiBlueprintPerformanceAdapter::midiLastBindingText(char* text,unsigned size) const {
     if(!midi_has_last_input_ || midi_last_input_.kind!=amy::MidiControlKind::CC ||
        (midi_legacy_ && !midi_input_->isSmk25())) return;
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+    if (sample::confirmed.engine == sample::Engine::Granular) {
+        const auto& input = midi_last_input_;
+        if (midi_input_->isSmk25() && !input.cable && !input.channel && input.controller >= 21 && input.controller <= 36)
+            midiKnobText((input.controller - 21) % sample::kGrainKnobs, text, size);
+        return;
+    }
+#endif
     const performance::MidiSource source{midi_last_input_.cable,midi_last_input_.channel,midi_last_input_.controller};
     for(unsigned i=0;i<midiKnobCount();++i) {
         const auto& knob=midi_knobs_[i];
@@ -828,7 +859,22 @@ void UiBlueprintPerformanceAdapter::midiLastBindingText(char* text,unsigned size
 }
 
 void UiBlueprintPerformanceAdapter::midiPadText(unsigned pad,char* text,unsigned size) const {
-    if(pad>=16 || !midi_legacy_) return;
+    if (pad >= 16) return;
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+    if (sample::confirmed.engine == sample::Engine::Granular) {
+        static constexpr const char* grain_actions[]{"GRAIN PAGE", "SAMPLE PAGE", "SHAPE PAGE",
+#ifdef CONFIG_SMKP4_CAPTURE_GUITION_JC4880P443C_I_W
+            "REC / STOP",
+#else
+            "UNAVAILABLE",
+#endif
+            "FREEZE", "REVERSE", "PLAY", "HOLD"};
+        std::snprintf(text, size, "%c%u  CH10 NOTE %u  %s", pad < 8 ? 'A' : 'B', pad % 8 + 1, pad + 36,
+                      pad < 8 || !sample::grain_pad_controls ? "MUSIC" : grain_actions[pad - 8]);
+        return;
+    }
+#endif
+    if (!midi_legacy_) return;
     static constexpr const char* actions[]{"PATCH PREVIOUS","PATCH NEXT","HOME","ARP TOGGLE",
         "PAGE PREVIOUS","PAGE NEXT","MIDI LEARN","HOLD FOR SAVE AS"};
     std::snprintf(text,size,"%c%u  CH10 NOTE %u  %s  %s  VEL %u",pad<8 ? 'A' : 'B',pad%8+1,
@@ -865,6 +911,10 @@ void UiBlueprintPerformanceAdapter::serviceMidi() {
         resetMidiGesture();
     }
     contextual.sync(sample_state.generation, device, usb_generation);
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+    sample::grain_midi.sync(sample_state.generation, device, usb_generation, drops);
+    midi_input_->setGrainPads(sample::grain_pad_controls);
+#endif
 #ifdef CONFIG_SMKP4_SAMPLE_G2
     contextual.syncMode(sample_state.parameters);
 #endif
@@ -920,6 +970,38 @@ void UiBlueprintPerformanceAdapter::serviceMidi() {
             std::snprintf(midi_status_,sizeof(midi_status_),"%s / CC%u VALUE %u",label,event.controller,event.value);
             continue;
         }
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+        if (event.kind == amy::MidiControlKind::GrainPadOff || event.kind == amy::MidiControlKind::GrainPadOn)
+            midi_pad_bank_ = 'B';
+        if (event.kind == amy::MidiControlKind::GrainPadOff) continue;
+        if (event.kind == amy::MidiControlKind::GrainPadOn) {
+            if (sample_state.engine != sample::Engine::Granular || sample_state.transitioning ||
+                !sample::grain_pad_controls || overflow || midi_input_->controlDrops() != drops) continue;
+            switch (event.controller) {
+                case 44: case 45: case 46:
+                    sample::selectGrainMidiPage(event.controller - 44);
+                    break;
+#ifdef CONFIG_SMKP4_CAPTURE_GUITION_JC4880P443C_I_W
+                case 47: {
+                    capture::RecordingControls recording;
+                    if (capture::readRecordingControls(recording)) {
+                        if (recording.active) capture::requestRecording({capture::Action::Stop});
+                        else if (recording.ready && !recording.take && !recording.saving)
+                            capture::requestRecording({capture::Action::Start});
+                    }
+                    break;
+                }
+#endif
+                case 48: sample::request(sample::Action::GrainFreeze, !sample_state.frozen); break;
+                case 49:
+                    if (sample::request(sample::Action::GrainReverse)) ++sample::grain_touch_revision[13];
+                    break;
+                case 50: sample::request(sample::Action::GrainPlay); break;
+                case 51: sample::request(sample::Action::GrainHold, !sample_state.grain_holding); break;
+            }
+            continue;
+        }
+#endif
         if(event.kind!=amy::MidiControlKind::CC){
             if(!midi_legacy_ || overflow || midi_input_->controlDrops()!=drops) continue;
             const unsigned pad=event.controller-36;
@@ -954,6 +1036,19 @@ void UiBlueprintPerformanceAdapter::serviceMidi() {
            event.controller>=21 && event.controller<=36)
             midi_knob_bank_=event.controller<=28 ? 'A' : 'B';
 #ifdef CONFIG_SMKP4_SAMPLE_ENGINE
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+        if (sample_state.engine == sample::Engine::Granular) {
+            sample::grain_midi.sync(sample_state.generation, device, usb_generation, drops);
+            unsigned id = 0;
+            uint8_t output = 0;
+            if (midi_input_->isSmk25() &&
+                sample::grain_midi.map(event.cable, event.channel, event.controller, event.value,
+                                       sample_state, id, output) &&
+                !sample::request(sample::Action::GrainKnob, output, uint8_t(id)))
+                sample::grain_midi.reset(id % sample::kGrainKnobs);
+            continue;
+        }
+#endif
         if (sample_state.engine == sample::Engine::Pcm || sample_state.transitioning) {
             if (midi_input_->isSmk25() && !event.cable && !event.channel &&
                 event.controller >= 21 && event.controller <= 36)

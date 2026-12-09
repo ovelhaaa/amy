@@ -1,4 +1,7 @@
 #pragma once
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
 #include "commands.h"
 #include "midi_control_events.h"
 #include <cstddef>
@@ -17,10 +20,17 @@ public:
         legacy_profile_.store(enabled, std::memory_order_release);
         commands.panic();
     }
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+    void setGrainActive(bool active) { grain_active_.store(active, std::memory_order_release); }
+    void setGrainPads(bool controls) { grain_profile_.store(controls, std::memory_order_release); }
+#endif
     void identifyDevice(uint16_t vendor, uint16_t product) {
         // Called by the USB producer after claiming the interface, before receiving packets.
         smk25_.store(vendor==0x4353 && product==0x4b4d,std::memory_order_release);
         musical_pads_=control_pads_=0;
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+        grain_pads_ = 0;
+#endif
         stop_pressed_=false;
 #ifdef SMKP4_SOUND_EDITOR
         play_pressed_=false;
@@ -53,11 +63,29 @@ public:
             if (c.channel==9 && c.id>=36 && c.id<=51 && isSmk25()) {
                 const auto mask=uint16_t(1u<<(c.id-36));
                 const bool on=c.type==CommandType::NoteOn;
+                bool legacy = legacyEnabled();
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+                const bool grain_active = grain_active_.load(std::memory_order_acquire);
+                const bool grain_control = controls_enabled_ && grain_active && c.id >= 44 &&
+                    grain_profile_.load(std::memory_order_acquire);
+                if ((grain_pads_ & mask) || (on && grain_control && !((musical_pads_ | control_pads_) & mask))) {
+                    if (on && !(grain_pads_ & mask)) {
+                        grain_pads_ |= mask;
+                        publishControl(c, MidiControlKind::GrainPadOn);
+                    } else if (!on) {
+                        grain_pads_ &= uint16_t(~mask);
+                        publishControl(c, MidiControlKind::GrainPadOff);
+                    }
+                    ++events;
+                    return true;
+                }
+                legacy = legacy && !grain_active;
+#endif
                 const bool control=(control_pads_&mask) ||
-                    (!(musical_pads_&mask) && legacyEnabled());
+                    (!(musical_pads_&mask) && legacy);
                 if (control) {
 #ifdef SMKP4_SOUND_EDITOR
-                    if(on && c.id==47 && !(control_pads_&mask) && legacyEnabled())
+                    if(on && c.id==47 && !(control_pads_&mask) && legacy)
                         publishArp(c,arp::Action::Toggle);
 #endif
                     if (on) control_pads_|=mask;
@@ -170,6 +198,10 @@ private:
     }
     std::atomic<bool> smk25_{false}, legacy_profile_{false};
     uint16_t musical_pads_=0, control_pads_=0; // USB producer only.
+#ifdef CONFIG_SMKP4_GRANULAR_G3
+    std::atomic<bool> grain_active_{false}, grain_profile_{false};
+    uint16_t grain_pads_ = 0; // USB producer only; latch each pad until its release.
+#endif
     bool stop_pressed_=false;
     bool trace_enabled_=false;
     bool controls_enabled_=false;
