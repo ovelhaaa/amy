@@ -14,7 +14,7 @@ const output = join(temporary, "out.f32");
 const script = join(temporary, "events.txt");
 const report = [];
 
-function run(pool, emitters, cubic, rate, channels, window, schedule, energy) {
+function run(pool, emitters, cubic, rate, channels, window, schedule, energy, enhanced = false) {
   const sourceFrames = 18013, sourceRate = 48000, total = rate * 8;
   const raw = new Int16Array(sourceFrames * channels);
   for (let j = 0; j < raw.length; ++j)
@@ -30,6 +30,9 @@ function run(pool, emitters, cubic, rate, channels, window, schedule, energy) {
     [36899, "region", 623, 11937], [41034, "param", 17, 2], [59107, "sustain", 0, 0],
     [74127, "on", 99, 0, 72, 112], [78133, "state"], [total - 103, "state"],
     [total - 100, "panic"], [total - 20, "state"]);
+  if (enhanced) commands.push([0, "param", 22, 2], [0, "param", 24, 1],
+    [0, "param", 17, 4], [12801, "param", 0, .82], [29800, "bend_channel", 0, -4096]);
+  else commands.push([0, "param", 22, 0], [0, "param", 23, 1]);
   commands.sort((a, b) => a[0] - b[0]);
   writeFileSync(input, Buffer.from(raw.buffer));
   writeFileSync(script, commands.map(c => c.join(" ")).join("\n"));
@@ -43,11 +46,11 @@ function run(pool, emitters, cubic, rate, channels, window, schedule, energy) {
   new Int16Array(w.memory.buffer, w.input_buffer(), raw.length).set(raw);
   assert(w.commit_sample(sourceFrames, sourceRate, channels, 60));
   const audio = new Float32Array(w.memory.buffer, w.render(0), 2048);
-  const state = new Float64Array(w.memory.buffer, w.inspect(), 528);
-  const names = {on: "note", seed: "seed", param: "param", region: "region", bend: "bend", sustain: "sustain", off: "off", panic: "panic"};
+  const state = new Float64Array(w.memory.buffer, w.inspect(), w.snapshot_capacity());
+  const names = {on: "note", seed: "seed", param: "param", region: "region", bend: "bend", bend_channel: "bend_channel", sustain: "sustain", off: "off", panic: "panic"};
   const times = [];
   let cursor = 0, max = 0, squared = 0, signed = 0, identical = 0, peak = 0, power = 0, occupancy = 0;
-  let check = 0, frameError = 0;
+  let check = 0, frameError = 0, guardFrameError = 0;
   function advance(target) {
     while (cursor < target) {
       const n = Math.min(256, target - cursor);
@@ -69,7 +72,8 @@ function run(pool, emitters, cubic, rate, channels, window, schedule, energy) {
     w.inspect();
     const expected = native.checkpoints[check++];
     const n = 16 + state[7] * 7;
-    assert.equal(n + 8 * state[9], expected.length);
+    const end = n + w.voice_stride() * state[9];
+    assert.equal(end + w.diagnostics_size(), expected.length);
     assert.deepEqual([...state.slice(0, 10)], expected.slice(0, 10));
     assert.deepEqual([...state.slice(14, 16)], expected.slice(14, 16));
     assert(Math.abs(state[13] - expected[13]) <= .01, "scan position");
@@ -77,11 +81,16 @@ function run(pool, emitters, cubic, rate, channels, window, schedule, energy) {
       assert.deepEqual([...state.slice(i + 3, i + 7)], expected.slice(i + 3, i + 7));
       for (let d = 0; d < 3; ++d) frameError = Math.max(frameError, Math.abs(state[i + d] - expected[i + d]));
     }
-    for (let i = n; i < expected.length; i += 8) {
+    for (let i = n; i < end; i += w.voice_stride()) {
       assert.deepEqual([...state.slice(i, i + 6)], expected.slice(i, i + 6));
       assert(Math.abs(state[i + 6] - expected[i + 6]) < 1e-6, 'emitter envelope');
-      assert.equal(state[i + 7], expected[i + 7]);
+      assert.deepEqual([...state.slice(i + 7, i + w.voice_stride())], expected.slice(i + 7, i + w.voice_stride()));
     }
+    assert.deepEqual([...state.slice(end, end + 3)], expected.slice(end, end + 3));
+    assert.equal(state[end + 4], expected[end + 4]);
+    // The thresholded gain meter can differ near its floating-point threshold.
+    guardFrameError = Math.max(guardFrameError, Math.abs(state[end + 3] - expected[end + 3]));
+    assert.deepEqual([...state.slice(end + 11, end + 13)], expected.slice(end + 11));
   }
   for (const [frame, action, ...args] of commands) {
     advance(frame);
@@ -97,9 +106,9 @@ function run(pool, emitters, cubic, rate, channels, window, schedule, energy) {
   times.sort((a, b) => a - b);
   const mean = times.reduce((a, b) => a + b, 0) / times.length;
   const active = occupancy / total;
-  report.push({pool, emitters, cubic, rate, channels, window, schedule, energy, max_error: max,
+  report.push({pool, emitters, cubic, rate, channels, window, schedule, energy, enhanced, max_error: max,
     rms_error: rmsError, mean_signed_error: signed / (total * 2), bit_equal_samples: identical,
-    samples: total * 2, source_frame_error: frameError, checkpoints: check, native: native.benchmark,
+    samples: total * 2, source_frame_error: frameError, guard_frame_count_delta: guardFrameError, checkpoints: check, native: native.benchmark,
     wasm: {mean_us: mean, p95_us: times[Math.ceil(times.length * .95) - 1],
       p99_us: times[Math.ceil(times.length * .99) - 1], max_us: times.at(-1), mean_us_per_active: mean / active,
       peak, rms: Math.sqrt(power / (total * 2)), active_average: active, fired: state[1], dropped: state[3],
@@ -111,6 +120,8 @@ try {
     for (const [emitters, cubic, rate, channels, window, schedule, energy] of
       [[1,0,44100,1,1,0,0], [4,0,48000,2,0,1,1], [4,1,48000,2,2,2,2], [8,1,48000,2,0,2,2]])
       run(pool, emitters, cubic, rate, channels, window, schedule, energy);
+  for (const pool of [8, 16, 32, 64])
+    run(pool, 4, Number(pool !== 8), 48000, 2, 3, 2, 3, true);
   writeFileSync(reportPath, JSON.stringify(report, null, 2) + "\n");
   console.log("PASS Native/WASM, " + report.length + " scenarios; maximum error " + Math.max(...report.map(r => r.max_error)));
 } finally {

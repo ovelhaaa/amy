@@ -682,12 +682,15 @@ bool sampleConsole(const char* line, size_t size) {
                  unsigned(s.parameters.loop));
 #endif
 #ifdef CONFIG_SMKP4_GRANULAR_G3
-        ESP_LOGI(kTag, "GRAIN emitters=%u grains=%u/%u peak_grains=%u fired=%lu dropped=%lu saturated=%lu"
-                 " clip=%lu rms=%.5f peak=%.5f gain=%.3f freeze=%u render_mean_us=%.2f render_max_us=%lu",
+        ESP_LOGI(kTag, "GRAIN emitters=%u grains=%u/%u peak_grains=%u fired=%llu dropped=%llu saturated=%llu"
+                 " clip=%llu rms=%.5f peak=%.5f gain=%.3f freeze=%u render_mean_us=%.2f render_max_us=%lu",
                  s.engine == sample::Engine::Granular ? s.active_voices : 0, s.grains, s.grain_pool, s.grain_peak,
-                 (unsigned long)s.grain_fired, (unsigned long)s.grain_dropped, (unsigned long)s.grain_saturated,
-                 (unsigned long)s.grain_clipped, s.grain_rms, s.grain_pcm_peak, s.grain_gain, s.frozen,
+                 (unsigned long long)s.grain_fired, (unsigned long long)s.grain_dropped, (unsigned long long)s.grain_saturated,
+                 (unsigned long long)s.grain_clipped, s.grain_rms, s.grain_pcm_peak, s.grain_gain, s.frozen,
                  s.grain_render_mean_us, (unsigned long)s.grain_render_max_us);
+        ESP_LOGI(kTag, "GRAIN admission capacity=%llu fairness=%llu first_max_frames=%lu",
+                 (unsigned long long)s.grain_capacity_drops, (unsigned long long)s.grain_fairness_drops,
+                 (unsigned long)s.grain_first_max_frames);
 #endif
     } else return false;
     if (!accepted) ESP_LOGW(kTag, "Sample request could not be queued");

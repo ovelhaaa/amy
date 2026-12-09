@@ -280,8 +280,9 @@ struct Status {
     unsigned note_identity = 0;
 #endif
 #ifdef CONFIG_SMKP4_GRANULAR_G3
-    uint32_t grain_fired = 0, grain_dropped = 0, grain_saturated = 0, grain_clipped = 0,
-             grain_render_max_us = 0;
+    uint64_t grain_fired = 0, grain_dropped = 0, grain_saturated = 0, grain_clipped = 0;
+    uint64_t grain_capacity_drops = 0, grain_fairness_drops = 0;
+    uint32_t grain_render_max_us = 0, grain_first_max_frames = 0;
     unsigned grains = 0, grain_peak = 0, grain_pool = 0;
     float grain_rms = 0, grain_pcm_peak = 0, grain_gain = 1, grain_render_mean_us = 0;
     bool frozen = false;

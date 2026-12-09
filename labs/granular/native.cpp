@@ -39,8 +39,10 @@ int main(int argc, char** argv) {
             source_rate, 0, uint8_t(channels), uint8_t(root)})) return 2;
 
     std::vector<double> times;
-    double ll = 0, rr = 0, lr = 0, occupancy = 0;
-    double previous_l = 0, previous_r = 0, max_step = 0;
+    double ll = 0, rr = 0, lr = 0;
+    double previous_l = 0, previous_r = 0, max_step = 0, sustain_power = 0;
+    std::vector<double> sustain_rms;
+    unsigned sustain_count = 0;
     unsigned position = 0;
     float output[512];
     auto advance = [&](unsigned target) {
@@ -50,10 +52,17 @@ int main(int argc, char** argv) {
             engine.render(output, count);
             const auto elapsed = std::chrono::steady_clock::now() - start;
             times.push_back(std::chrono::duration<double, std::micro>(elapsed).count());
-            occupancy += engine.metrics().active * count;
             for (unsigned i = 0; i < count; ++i) {
                 const double l = output[i * 2], r = output[i * 2 + 1];
                 ll += l * l; rr += r * r; lr += l * r;
+                if (position + i >= total / 3 && position + i < total * 2 / 3) {
+                    sustain_power += (l * l + r * r) * .5;
+                    if (++sustain_count == rate / 10) {
+                        sustain_rms.push_back(std::sqrt(sustain_power / sustain_count));
+                        sustain_power = 0;
+                        sustain_count = 0;
+                    }
+                }
                 max_step = std::max({max_step, std::abs(l - previous_l), std::abs(r - previous_r)});
                 previous_l = l; previous_r = r;
             }
@@ -86,6 +95,8 @@ int main(int argc, char** argv) {
                  channel < 16 && pitch < 128 && velocity < 128) engine.note(id, channel, pitch, velocity);
         else if (command == "off" && input >> id) engine.off(id);
         else if (command == "bend" && input >> id >> bend && bend >= -8192 && bend <= 8191) engine.bend(id, bend);
+        else if (command == "bend_channel" && input >> channel >> bend && channel < 16 &&
+                 bend >= -8192 && bend <= 8191) engine.bendChannel(channel, bend);
         else if (command == "sustain" && input >> channel >> id && channel < 16 && id < 2) engine.sustain(channel, id);
         else if (command == "region" && input >> id >> end && engine.region(id, end)) {}
         else if (command == "panic") engine.panic();
@@ -107,12 +118,21 @@ int main(int argc, char** argv) {
     for (auto us : times) mean += us / times.size();
     std::sort(times.begin(), times.end());
     auto percentile = [&](double p) { return times[size_t(std::ceil(p * times.size())) - 1]; };
-    const auto active = occupancy / total;
+    const auto active = double(engine.metrics().grain_frames) / total;
+    const auto rms = std::sqrt((ll + rr) / (2 * total));
+    double sustain_min = 0, sustain_max = 0;
+    if (!sustain_rms.empty()) {
+        const auto bounds = std::minmax_element(sustain_rms.begin(), sustain_rms.end());
+        sustain_min = *bounds.first;
+        sustain_max = *bounds.second;
+    }
     std::cout << "],\"benchmark\":{\"mean_us\":" << mean << ",\"p95_us\":" << percentile(.95)
               << ",\"p99_us\":" << percentile(.99) << ",\"max_us\":" << times.back()
               << ",\"active_average\":" << active << ",\"us_per_active_grain\":" << (active ? mean / active : 0)
               << ",\"engine_bytes\":" << sizeof(engine) << ",\"blocks\":" << times.size()
-              << ",\"stereo_rms\":" << std::sqrt((ll + rr) / (2 * total))
+              << ",\"stereo_rms\":" << rms
+              << ",\"crest_factor\":" << (rms ? engine.metrics().peak / rms : 0)
+              << ",\"sustain_rms_min\":" << sustain_min << ",\"sustain_rms_max\":" << sustain_max
               << ",\"mono_rms\":" << std::sqrt(std::max(0., (ll + rr + 2 * lr) / (4 * total)))
               << ",\"max_adjacent_delta\":" << max_step
               << ",\"lr_cosine\":" << (ll && rr ? lr / std::sqrt(ll * rr) : 0) << "}}\n";

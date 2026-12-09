@@ -251,6 +251,9 @@ public:
         result.grain_dropped = m.dropped;
         result.grain_saturated = m.saturated;
         result.grain_clipped = m.clipped;
+        result.grain_capacity_drops = m.dropped_capacity;
+        result.grain_fairness_drops = m.dropped_fairness;
+        result.grain_first_max_frames = m.first_grain_max_frames;
         result.grains = m.active;
         result.grain_peak = m.peak_active;
         result.grain_pool = grain_.capacity();

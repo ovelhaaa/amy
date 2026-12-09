@@ -5,7 +5,7 @@
 namespace smk::p4::grain {
 namespace {
 constexpr float kHeadroom = .7f;
-constexpr float kWindowRms[] = {.6123724f, .5773503f, .9128709f};
+constexpr float kWindowRms[] = {.6123724f, .5773503f, .9128709f, .4564355f};
 
 float bounded(float value, float low, float high, float fallback) {
     return std::isfinite(value) ? std::clamp(value, low, high) : fallback;
@@ -13,6 +13,10 @@ float bounded(float value, float low, float high, float fallback) {
 
 template<class E> E choice(E value, E last) {
     return value <= last ? value : E{};
+}
+
+bool wraps(Edge edge) {
+    return edge == Edge::Wrap || edge == Edge::SmoothWrap;
 }
 
 double wrap(double value, double period) {
@@ -60,6 +64,7 @@ void Engine::reset() {
     scan_offset_ = 0;
     tail_ = last_l_ = last_r_ = energy_ = 0;
     rotation_ = 0;
+    guard_ = 1;
 }
 
 void Engine::clearVoices() {
@@ -116,11 +121,18 @@ void Engine::parameters(Parameters p) {
     p.attack_ms = bounded(p.attack_ms, 1, 2000, defaults.attack_ms);
     p.release_ms = bounded(p.release_ms, 1, 3000, defaults.release_ms);
     p.gain = bounded(p.gain, 0, 1, defaults.gain);
-    p.window = choice(p.window, Window::Trapezoid);
+    p.window = choice(p.window, Window::Pluck);
     p.schedule = choice(p.schedule, Schedule::Jitter);
-    p.edge = choice(p.edge, Edge::Fade);
-    p.spread = choice(p.spread, PitchSpread::FifthOctave);
-    p.energy = choice(p.energy, Energy::Measured);
+    p.edge = choice(p.edge, Edge::SmoothWrap);
+    p.spread = choice(p.spread, PitchSpread::Fifth);
+    p.energy = choice(p.energy, Energy::Dynamics);
+    p.allocation = choice(p.allocation, Allocation::Reserve);
+    if (!p.legacy_position && p.position != params_.position && region_.size() > 1) {
+        // Anchor the edit at the current cursor, then approach the requested absolute position.
+        const double length = region_.size();
+        position_ = float(wrap(scan_offset_ + position_ * (length - 1), length) / (length - 1));
+        scan_offset_ = 0;
+    }
     p.distribution = choice(p.distribution, Distribution::Centered);
     params_ = p;
     attack_ = milliseconds(p.attack_ms);
@@ -147,7 +159,7 @@ float Engine::spread() {
     return first * second;
 }
 
-bool Engine::note(uint64_t id, uint8_t channel, uint8_t midi, uint8_t velocity, int16_t bend_value) {
+bool Engine::note(uint64_t id, uint8_t channel, uint8_t midi, uint8_t velocity, int16_t bend_value, uint32_t source) {
     if (!sample_ || !rate_ || channel >= 16 || midi >= 128 || velocity >= 128) return false;
     if (!velocity) {
         off(id);
@@ -189,6 +201,8 @@ bool Engine::note(uint64_t id, uint8_t channel, uint8_t midi, uint8_t velocity, 
     slot->tail_r = tail_r;
     slot->tail = 1;
     slot->id = id;
+    slot->source = source;
+    slot->started_at = metrics_.frames;
     slot->channel = channel;
     slot->midi = midi;
     slot->velocity = velocity / 127.f;
@@ -211,11 +225,11 @@ void Engine::release(Emitter& emitter) {
     emitter.shape.release(release_);
 }
 
-void Engine::off(uint64_t id) {
+void Engine::off(uint64_t id, bool hold) {
     for (auto& emitter : emitters_) {
         if (!emitter.active || emitter.id != id) continue;
         emitter.held = false;
-        if (!sustain_[emitter.channel]) release(emitter);
+        if (!hold && !sustain_[emitter.channel] && !emitter.releasing) release(emitter);
         return;
     }
 }
@@ -225,7 +239,7 @@ void Engine::sustain(uint8_t channel, bool down) {
     sustain_[channel] = down;
     if (!down)
         for (auto& emitter : emitters_)
-            if (emitter.active && emitter.channel == channel && !emitter.held) release(emitter);
+            if (emitter.active && emitter.channel == channel && !emitter.held && !emitter.releasing) release(emitter);
 }
 
 void Engine::bend(uint64_t id, int16_t value) {
@@ -234,18 +248,31 @@ void Engine::bend(uint64_t id, int16_t value) {
             emitter.bend = std::clamp<int>(value, -8192, 8191) / 4096.f;
 }
 
+void Engine::bendChannel(uint8_t channel, int16_t value, uint32_t source) {
+    for (auto& emitter : emitters_)
+        if (emitter.active && emitter.channel == channel && emitter.source == source && !emitter.releasing)
+            emitter.bend = std::clamp<int>(value, -8192, 8191) / 4096.f;
+}
+
 float Engine::scanPosition() const {
     const auto length = region_.size();
+    if (!length) return 0;
     return float(region_.begin + wrap(scan_offset_ + position_ * (length - 1), length));
 }
 
-void Engine::fire(unsigned index) {
+bool Engine::fire(unsigned index, unsigned reserved, unsigned share) {
     auto& emitter = emitters_[index];
-    if (metrics_.active == capacity_) ++metrics_.saturated;
-    // Reserve an equal share for every configured emitter, including late arrivals.
-    if (metrics_.active == capacity_ || emitter.grains >= capacity_ / emitter_limit_) {
+    if (metrics_.active == capacity_) {
+        ++metrics_.saturated;
+        ++metrics_.dropped_capacity;
         ++metrics_.dropped;
-        return;
+        return false;
+    }
+    if (emitter.grains >= share ||
+        (params_.allocation == Allocation::Reserve && emitter.fired && metrics_.active >= capacity_ - reserved)) {
+        ++metrics_.dropped_fairness;
+        ++metrics_.dropped;
+        return false;
     }
     unsigned slot = 0;
     while (slot < capacity_ && grains_[slot].active) ++slot;
@@ -270,9 +297,19 @@ void Engine::fire(unsigned index) {
                  distance >= 3.5f && params_.pitch_spread >= 7 ? std::copysign(7.f, detune) : 0;
     }
 
+    if (params_.spread == PitchSpread::Unison) detune = 0;
+    if (params_.spread == PitchSpread::Fifth)
+        detune = params_.pitch_spread >= 7 && std::abs(detune) >= 3.5f ? std::copysign(7.f, detune) : 0;
+
     grain.direction = uniform() < params_.reverse ? -1 : 1;
     const float semitones = emitter.midi - sample_.root + pitch_ + emitter.bend + detune;
     grain.step = grain.direction * source_ratio_ * std::exp2(semitones / 12);
+    // Fade captures its boundary-derived duration at onset and keeps a latched rate.
+    grain.continuous_pitch = params_.continuous_pitch && grain.edge != Edge::Fade;
+    if (grain.continuous_pitch) {
+        grain.base_step = grain.direction * source_ratio_ * std::exp2((emitter.midi - sample_.root + detune) / 12);
+        grain.step = grain.base_step * emitter.pitch_ratio;
+    }
     grain.rate = float(std::abs(grain.step));
     const float size = params_.size_ms * (1 + spread() * params_.size_spread * .9f);
     grain.duration = milliseconds(std::clamp(size, 5.f, 500.f));
@@ -290,20 +327,30 @@ void Engine::fire(unsigned index) {
         grain.right = 1 + std::min(0.f, pan);
     }
     grain.period = grain.edge == Edge::Reflect ? 2 * std::max<uint32_t>(1, length - 1) : length;
-    if (grain.edge == Edge::Wrap || grain.edge == Edge::Reflect)
+    if (wraps(grain.edge) || grain.edge == Edge::Reflect)
         grain.step = std::fmod(grain.step, grain.period);
     if (length == 1) grain.phase = grain.step = 0;
     grain.window_step = 1.f / std::max(1u, grain.duration - 1);
     grain.active = true;
     ++emitter.grains;
+    emitter.continuous_grains += grain.continuous_pitch;
+    if (!emitter.fired++) {
+        emitter.first_grain_frames = unsigned(metrics_.frames - emitter.started_at);
+        metrics_.first_grain_max_frames = std::max(metrics_.first_grain_max_frames, emitter.first_grain_frames);
+    }
     ++metrics_.fired;
     metrics_.peak_active = std::max(++metrics_.active, metrics_.peak_active);
+    return true;
 }
 
 float Engine::window(const Grain& grain) const {
     if (!grain.age || grain.age + 1 >= grain.duration) return 0;
     const float phase = grain.age * grain.window_step;
     const float edge = std::min(phase, 1 - phase);
+    if (grain.window == Window::Pluck) {
+        const float decay = (1 - phase) * (16.f / 15.f);
+        return phase < 1.f / 16.f ? 16 * phase : decay * decay;
+    }
     if (grain.window == Window::Triangle) return 2 * edge;
     if (grain.window == Window::Trapezoid) return std::min(1.f, 8 * edge);
     const float table_position = phase * 256;
@@ -317,26 +364,48 @@ double Engine::cursor(const Grain& grain) const {
 }
 
 void Engine::tick(float& left, float& right) {
+    unsigned eligible = 0, reserved = 0;
     if (metrics_.emitters) {
+        for (unsigned i = 0; i < emitter_limit_; ++i) {
+            const auto& emitter = emitters_[i];
+            eligible += emitter.active && !emitter.releasing;
+            reserved += !emitter.active || emitter.releasing || !emitter.fired;
+        }
+        const bool fixed = params_.allocation == Allocation::Fixed;
+        const unsigned share = fixed ? capacity_ / emitter_limit_ :
+            (capacity_ + std::max(1u, eligible) - 1) / std::max(1u, eligible);
         for (unsigned offset = 0; offset < emitter_limit_; ++offset) {
             const auto index = (rotation_ + offset) & (emitter_limit_ - 1);
             auto& emitter = emitters_[index];
             if (!emitter.active) continue;
+            if (params_.continuous_pitch || emitter.continuous_grains) {
+                constexpr unsigned interval = 32;
+                if ((metrics_.frames & (interval - 1)) == 0 || emitter.started_at == metrics_.frames) {
+                    const double target = std::exp2((pitch_ + emitter.bend) / 12);
+                    if (emitter.started_at == metrics_.frames) emitter.pitch_ratio = target;
+                    emitter.pitch_step = (target - emitter.pitch_ratio) / interval;
+                }
+                emitter.pitch_ratio += emitter.pitch_step;
+            }
             emitter.envelope = emitter.shape.tick();
             emitter.last_l = emitter.last_r = 0;
             if (emitter.releasing) continue;
             emitter.next -= density_ / rate_;
-            if (emitter.next > 0) continue;
-            fire(index);
+            // A missed attack can use the next free slot instead of waiting another grain interval.
+            const bool waiting = !fixed && !emitter.fired && metrics_.active < capacity_;
+            if (emitter.next > 0 && !waiting) continue;
+            if (fire(index, reserved, share) && waiting) --reserved;
             float interval = 1;
             if (params_.schedule == Schedule::Random) interval = .125f + uniform() * 1.75f;
             if (params_.schedule == Schedule::Jitter) interval += (uniform() * 2 - 1) * params_.jitter * .875f;
-            emitter.next += interval;
+            emitter.next = std::min(0., emitter.next) + interval;
         }
         rotation_ = (rotation_ + 1) & (emitter_limit_ - 1);
     }
 
-    float weights = 0, squared_weights = 0;
+    metrics_.eligible = eligible;
+    const bool dynamics = params_.energy == Energy::Dynamics;
+    float weights = 0, squared_weights = 0, energy_l = 0, energy_r = 0;
     if (metrics_.active) for (unsigned i = 0; i < capacity_; ++i) {
         auto& grain = grains_[i];
         if (!grain.active) continue;
@@ -346,31 +415,62 @@ void Engine::tick(float& left, float& right) {
         if (amp > 0) {
             const auto position = cursor(grain);
             const auto read = [&](unsigned ch) {
-                return sample::readSample(sample_, grain.region, position, ch, grain.cubic,
-                                          grain.edge == Edge::Wrap);
+                const float value = sample::readSample(sample_, grain.region, position, ch, grain.cubic,
+                                                       wraps(grain.edge));
+                if (grain.edge != Edge::SmoothWrap || grain.region.size() < 4) return value;
+                const double length = grain.region.size();
+                const double distance = std::min(grain.phase, length - grain.phase);
+                const double width = std::min(32., length * .25);
+                if (distance >= width) return value;
+                const float first = sample_.pcm[size_t(grain.region.begin) * sample_.channels + ch];
+                const float last = sample_.pcm[size_t(grain.region.end - 1) * sample_.channels + ch];
+                const float t = float(distance / width);
+                return value + ((first + last) * .5f - value) * (1 - t * t * (3 - 2 * t));
             };
             const float l = read(0);
             const float r = sample_.channels == 2 ? read(1) : l;
             emitter.last_l += l * amp * grain.left;
             emitter.last_r += r * amp * grain.right;
             const float peak_weight = w * std::max(grain.left, grain.right);
-            weights += peak_weight;
-            squared_weights += peak_weight * peak_weight;
+            if (dynamics) {
+                const float wl = amp * grain.left, wr = amp * grain.right;
+                energy_l += wl * wl;
+                energy_r += wr * wr;
+            } else {
+                weights += peak_weight;
+                squared_weights += peak_weight * peak_weight;
+            }
         }
         if (++grain.age >= grain.duration || emitter.shape.stage() == sample::Envelope::Stage::Idle) {
             grain.active = false;
             --emitter.grains;
+            emitter.continuous_grains -= grain.continuous_pitch;
             --metrics_.active;
             ++metrics_.ended;
             continue;
         }
-        const double next = grain.phase + grain.step;
-        grain.phase = grain.edge == Edge::Wrap || grain.edge == Edge::Reflect ?
-            wrap(next, grain.period) : std::clamp(next, 0., double(grain.region.size() - 1));
+        const bool periodic = wraps(grain.edge) || grain.edge == Edge::Reflect;
+        double step = grain.step;
+        if (grain.continuous_pitch && grain.region.size() > 1) {
+            step = grain.base_step * emitter.pitch_ratio;
+            if (periodic && std::abs(step) >= grain.period) step = std::fmod(step, grain.period);
+        }
+        const double next = grain.phase + step;
+        grain.phase = periodic ? wrap(next, grain.period) :
+            std::clamp(next, 0., double(grain.region.size() - 1));
     }
+    metrics_.grain_frames += metrics_.active;
     float tail_l = 0, tail_r = 0;
     if (metrics_.emitters) for (auto& emitter : emitters_) {
         if (!emitter.active) continue;
+        emitter.grain_frames += emitter.grains;
+        // An isolated emitter crosses -60 dBFS before the mixed output guard.
+        if (!emitter.audible && std::max(std::abs(emitter.last_l), std::abs(emitter.last_r)) *
+            gain_ * kHeadroom >= 32.768f) {
+            emitter.audible = true;
+            emitter.first_audible_frames = unsigned(metrics_.frames - emitter.started_at);
+            metrics_.first_audible_max_frames = std::max(metrics_.first_audible_max_frames, emitter.first_audible_frames);
+        }
         left += emitter.last_l;
         right += emitter.last_r;
         tail_l += emitter.tail_l * emitter.tail;
@@ -385,15 +485,31 @@ void Engine::tick(float& left, float& right) {
 
     const float estimate = density_ * params_.size_ms * .001f * metrics_.emitters *
                            kWindowRms[unsigned(params_.window)];
-    const float target = params_.energy == Energy::Measured ? squared_weights :
-                         params_.energy == Energy::Estimated ? estimate * kWindowRms[unsigned(params_.window)] : 0;
+    metrics_.estimated_energy = estimate * kWindowRms[unsigned(params_.window)];
+    metrics_.observed_energy = dynamics ? std::max(energy_l, energy_r) : squared_weights;
+    const float target = dynamics || params_.energy == Energy::Measured ? metrics_.observed_energy :
+                         params_.energy == Energy::Estimated ? metrics_.estimated_energy : 0;
     energy_ += energy_alpha_ * (target - energy_);
-    metrics_.compensation = 1.f / std::sqrt(std::max(1.f, energy_));
-    // Bound coherent peaks independently of the slow compensation. The guard only
-    // acts if the summed window weights exceed the available headroom.
-    const float faded_peak = std::max(std::abs(tail_l), std::abs(tail_r)) / 32768.f;
-    const float denominator = std::max(1.f / metrics_.compensation, (weights + faded_peak) * kHeadroom);
-    const float scale = gain_ * (kHeadroom / 32768.f) / denominator;
+    const float root = std::sqrt(std::max(1.f, energy_));
+    metrics_.compensation = 1.f / (dynamics ? std::sqrt(root) : root);
+    float scale;
+    if (dynamics) {
+        const float base = gain_ * (kHeadroom / 32768.f) * metrics_.compensation;
+        const float candidate = base * std::max(std::abs(left + tail_l), std::abs(right + tail_r));
+        const float instant = candidate > .95f ? .95f / candidate : 1.f;
+        guard_ = std::min(instant, guard_ + smoothing_ * (1.f - guard_));
+        metrics_.peak_guard = guard_;
+        scale = base * guard_;
+    } else {
+        const float faded_peak = std::max(std::abs(tail_l), std::abs(tail_r)) / 32768.f;
+        const float legacy = 1.f / metrics_.compensation;
+        const float denominator = std::max(legacy, (weights + faded_peak) * kHeadroom);
+        metrics_.peak_guard = legacy / denominator;
+        scale = gain_ * (kHeadroom / 32768.f) / denominator;
+        guard_ = 1;
+    }
+    metrics_.guard_frames += metrics_.peak_guard < .9999f;
+    metrics_.minimum_guard = std::min(metrics_.minimum_guard, metrics_.peak_guard);
     left = (left + tail_l) * scale * (1 - tail_) + hold_l_ * tail_;
     right = (right + tail_r) * scale * (1 - tail_) + hold_r_ * tail_;
     tail_ = std::max(0.f, tail_ - tail_step_);
@@ -405,7 +521,7 @@ template<class Output> void Engine::renderBlock(Output* output, unsigned frames)
     for (unsigned i = 0; i < frames; ++i) {
         float l = 0, r = 0;
         if (sample_ || tail_ > 0) {
-            if (!params_.freeze) position_ += smoothing_ * (params_.position - position_);
+            if (!params_.freeze || !params_.legacy_position) position_ += smoothing_ * (params_.position - position_);
             scan_ += smoothing_ * (params_.scan - scan_);
             density_ += smoothing_ * (params_.density_hz - density_);
             gain_ += smoothing_ * (params_.gain - gain_);
@@ -429,8 +545,8 @@ template<class Output> void Engine::renderBlock(Output* output, unsigned frames)
             output[2 * size_t(i)] = int16_t(std::clamp(l * 32768, -32768.f, 32767.f));
             output[2 * size_t(i) + 1] = int16_t(std::clamp(r * 32768, -32768.f, 32767.f));
         }
+        ++metrics_.frames;
     }
-    metrics_.frames += frames;
 }
 
 void Engine::render(float* output, unsigned frames) { renderBlock(output, frames); }
@@ -454,7 +570,9 @@ unsigned Engine::emitterSnapshot(EmitterState* output, unsigned limit) const {
     for (unsigned i = 0; i < emitter_limit_ && written < limit; ++i) {
         const auto& e = emitters_[i];
         if (!e.active) continue;
-        output[written++] = {e.id, i, e.midi, e.channel, e.shape.stage(), e.held, e.envelope, e.bend};
+        output[written++] = {e.id, i, e.midi, e.channel, e.shape.stage(), e.held, e.envelope, e.bend, e.audible,
+                             e.grains, e.first_grain_frames, e.first_audible_frames,
+                             e.fired, e.grain_frames, metrics_.frames - e.started_at};
     }
     return written;
 }

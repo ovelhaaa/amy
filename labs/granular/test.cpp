@@ -98,6 +98,8 @@ int main() {
     p.size_ms = 500;
     p.size_spread = 0;
     a.parameters(p);
+    p.allocation = Allocation::Fixed;
+    a.parameters(p);
     CHECK(a.note(0, 0, 60, 127));
     render(a, 30000);
     const unsigned before = a.metrics().fired;
@@ -105,6 +107,40 @@ int main() {
     for (unsigned i = 1; i <= 3; ++i) CHECK(a.note(i, 0, 60 + i, 127));
     render(a, 2000);
     CHECK(a.metrics().fired >= before + 6 && a.metrics().peak_active == 8 && a.metrics().saturated);
+
+    for (auto policy : {Allocation::Fair, Allocation::Reserve}) {
+        configure(a);
+        p = {};
+        p.allocation = policy;
+        p.size_ms = 500;
+        p.size_spread = 0;
+        p.density_hz = 80;
+        p.schedule = Schedule::Regular;
+        p.release_ms = 35;
+        a.parameters(p);
+        CHECK(a.note(1, 0, 60, 127));
+        render(a, 23500);
+        CHECK(a.metrics().active == (policy == Allocation::Fair ? 16u : 13u));
+        CHECK(a.note(2, 1, 64, 127));
+        render(a, 1000);
+        EmitterState voices[8];
+        CHECK(a.emitterSnapshot(voices, 8) == 2 && voices[1].fired >= 1);
+        CHECK(policy == Allocation::Fair ? voices[1].first_grain_frames > 0 :
+              voices[1].first_grain_frames == 0);
+        a.sustain(1, true);
+        a.off(2);
+        a.bendChannel(1, 4096);
+        render(a, 2500);
+        CHECK(a.emitterSnapshot(voices, 8) == 2);
+        CHECK(!voices[1].held && voices[1].bend == 1 && voices[0].bend == 0);
+        CHECK(a.metrics().eligible == 2 && voices[1].audible);
+        a.sustain(1, false);
+        render(a, 50000);
+        CHECK(a.metrics().eligible == 1 && a.metrics().emitters == 1);
+        CHECK(a.metrics().active == (policy == Allocation::Fair ? 16u : 13u));
+        CHECK(a.metrics().dropped == a.metrics().dropped_capacity + a.metrics().dropped_fairness);
+        CHECK(a.metrics().clipped == 0 && a.metrics().first_audible_max_frames > 0);
+    }
 
     configure(a);
     configure(b);
@@ -124,14 +160,41 @@ int main() {
     p.scan = -2;
     a.parameters(p);
     render(a, 4000);
-    CHECK(a.scanPosition() == frozen && a.metrics().fired > 1);
+    CHECK(a.scanPosition() > 87 && a.scanPosition() < 90 && a.metrics().fired > 1);
+    CHECK(a.scanPosition() != frozen);
+    const float edited = a.scanPosition();
     p.freeze = false;
     a.parameters(p);
     render(a, 100);
-    CHECK(a.scanPosition() != frozen);
+    CHECK(a.scanPosition() != edited);
+
+    configure(a, 8, 1);
+    configure(b, 8, 1);
+    p = {};
+    p.freeze = true;
+    p.size_ms = 500;
+    p.density_hz = .5f;
+    p.edge = Edge::Clamp;
+    p.window = Window::Pluck;
+    p.pitch_spread = p.size_spread = p.spray = 0;
+    a.parameters(p);
+    p.continuous_pitch = true;
+    b.parameters(p);
+    for (auto* e : {&a, &b}) {
+        CHECK(e->note(1, 0, 60, 120));
+        e->sustain(0, true);
+        e->off(1);
+        render(*e, 512);
+        e->bendChannel(0, 8191);
+        render(*e, 1024);
+    }
+    GrainState latched[64], continuous[64];
+    CHECK(a.snapshot(latched, 64) && b.snapshot(continuous, 64));
+    CHECK(continuous[0].cursor > latched[0].cursor + 80);
+    CHECK(a.metrics().clipped == 0 && b.metrics().clipped == 0);
 
     int16_t single[]{32767, -32768};
-    for (unsigned edge = 0; edge < 4; ++edge) for (unsigned win = 0; win < 3; ++win) {
+    for (unsigned edge = 0; edge < 5; ++edge) for (unsigned win = 0; win < 4; ++win) {
         configure(a, 32, 8, 8000);
         CHECK(a.bind({single, 1, 96000, 0, 2, 0}));
         p = {};
