@@ -44,6 +44,8 @@ try {
   await page.waitForFunction(() => document.querySelector("#voices").textContent === "3 emitters");
   assert.equal(await page.locator("#freeze").getAttribute("aria-pressed"), "true");
   await page.locator("#record").click();
+  assert(await page.locator("#pool").isDisabled());
+  assert(await page.locator("#file").isDisabled());
   await page.waitForTimeout(550);
   await page.locator("#record").click();
   const [wav] = await Promise.all([page.waitForEvent("download"), page.locator("#wav").click()]);
@@ -57,6 +59,7 @@ try {
   await json.saveAs(configPath);
   await page.locator("#freeze").click();
   await page.locator("#import").setInputFiles(configPath);
+  await page.waitForFunction(() => document.querySelector("#freeze").getAttribute("aria-pressed") === "true");
   await page.waitForFunction(() => document.querySelector("#status").textContent.includes("Áudio ativo"));
   assert.equal(await page.locator("#freeze").getAttribute("aria-pressed"), "true");
   await page.locator("#pool").selectOption("32");
@@ -87,6 +90,11 @@ try {
   await midi("a", 0x91, 60, 110);
   await midi("a", 0xb1, 29, 63);
   assert.match(await page.locator("#midi-map").textContent(), /MOTION.*CC 29.*Pitch/);
+  await midi("b", 0xb1, 64, 127);
+  await page.locator("#stop").click();
+  await page.waitForFunction(() => document.querySelector("#voices").textContent === "0 emitters");
+  await midi("b", 0x91, 60, 100);
+  await page.waitForFunction(() => document.querySelector("#voices").textContent === "1 emitters");
   await page.evaluate(() => window.midiFixture.disconnect("a"));
   await page.waitForFunction(() => document.querySelector("#voices").textContent === "0 emitters");
   await page.locator("#capture").click();

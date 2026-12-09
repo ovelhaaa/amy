@@ -206,13 +206,23 @@ static void realRuntime() {
         lv_obj_send_event(control, LV_EVENT_CLICKED, nullptr);
         preview::pumpFrame(app);
     };
-    const auto before_browsing = a.model().activePatch().id;
-    click("PAGE >");
-    assert(a.model().activePatch().id == before_browsing);
-    click("< PAGE");
-    click("P4 ROM (AVAIL)");
     size_t patch_count = 0;
     const auto* catalog = UiModel::catalog(patch_count);
+    const auto before_browsing = a.model().activePatch().id;
+    click("ALL BANKS");
+    auto expect_page = [&](unsigned page) {
+        char header[48];
+        std::snprintf(header, sizeof(header), "TIMBRES (%u)  |  PAG %u/%u",
+                      unsigned(patch_count), page, unsigned((patch_count + 6) / 7));
+        assert(button(app.contentObject(), header));
+        assert(a.model().activePatch().id == before_browsing);
+    };
+    expect_page(1);
+    click("PAGE >");
+    expect_page(2);
+    click("< PAGE");
+    expect_page(1);
+    click("P4 ROM (AVAIL)");
     for (uint16_t id : {uint16_t(138), uint16_t(142), uint16_t(128), uint16_t(135)}) {
         const BlueprintPatchEntry* entry = nullptr;
         for (size_t i = 0; i < patch_count; ++i) if (catalog[i].id == id) entry = &catalog[i];

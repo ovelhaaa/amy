@@ -1,6 +1,6 @@
 # G3.1 · Caminho FX compartilhado
 
-No caminho G2, AUDIO_EXT0 e AUDIO_EXT1 entram como osciladores PCM promovidos ao formato interno. Mistura por bus, EQ e efeitos antecedem o ganho `0.1 × volume[bus]` e a conversão S2L em `amy_fill_buffer`. A saída seca do granular chega ao master P4my sem essa conversão adicional. A atenuação do caminho G2 elimina sinais pequenos antes do master, segundo as fixtures de regressão G2.
+No caminho G2, AUDIO_EXT0 e AUDIO_EXT1 entram como osciladores PCM promovidos ao formato interno. Mistura por bus, EQ e efeitos antecedem o ganho `0.1 × volume[bus]` e a conversão S2L em `amy_fill_buffer`. A saída seca do granular chega ao master P4my sem essa conversão adicional. A atenuação do caminho G2 elimina sinais pequenos antes do master, segundo as fixtures de regressão G2 reexecutadas na G3.1. O impulso de 16.000 códigos saiu com 1.570 em ambos os canais, o seno de pico 8 virou silêncio e o seno de pico 32.767 saiu com 3.215.
 
 | Opção | Resultado da investigação |
 | --- | --- |
