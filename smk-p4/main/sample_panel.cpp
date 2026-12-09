@@ -278,9 +278,10 @@ void openRecording() {
     confirm_discard = false;
     recording_panel = lv_obj_create(panel);
     lv_obj_set_pos(recording_panel, 0, 44);
-    lv_obj_set_size(recording_panel, 702, 321);
+    lv_obj_set_size(recording_panel, 702, 325);
     lv_obj_remove_flag(recording_panel, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_color(recording_panel, lv_color_hex(0x2d2c29), 0);
+    lv_obj_set_style_text_color(recording_panel, lv_color_hex(0xf7f3e9), 0);
     recording_status = lv_label_create(recording_panel);
     lv_obj_set_pos(recording_status, 5, 13);
     button(recording_panel, "Voltar", 555, 0, 105, [](lv_event_t*) {
@@ -452,9 +453,10 @@ void openPanel() {
         if (!grainActive() || grain_diagnostics) return;
         grain_diagnostics = lv_obj_create(panel);
         lv_obj_set_pos(grain_diagnostics, 0, 44);
-        lv_obj_set_size(grain_diagnostics, 702, 321);
+        lv_obj_set_size(grain_diagnostics, 702, 325);
         lv_obj_remove_flag(grain_diagnostics, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_style_bg_color(grain_diagnostics, lv_color_hex(0x2d2c29), 0);
+        lv_obj_set_style_text_color(grain_diagnostics, lv_color_hex(0xf7f3e9), 0);
         grain_diagnostics_text = lv_label_create(grain_diagnostics);
         lv_obj_set_pos(grain_diagnostics_text, 5, 12);
         button(grain_diagnostics, "Voltar", 555, 0, 105, [](lv_event_t*) {

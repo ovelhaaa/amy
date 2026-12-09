@@ -194,6 +194,9 @@ int main() {
     press("REC");
     assert(last_recording.action == capture::Action::Start);
     refresh();
+    assert(lv_obj_has_state(button("REC"), LV_STATE_DISABLED));
+    assert(!lv_obj_has_state(button("STOP REC"), LV_STATE_DISABLED));
+    refresh();
     captureScreen("g4-recording");
     press("STOP REC");
     assert(last_recording.action == capture::Action::Stop);
