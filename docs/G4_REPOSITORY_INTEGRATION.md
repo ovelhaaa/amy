@@ -23,6 +23,7 @@ A G3.1 já contém a UI 018d1 (`ff2f098d`) e Harmonic Pads 019a/019a1 (`53da8811
 ## Workflow e revisão
 
 - #49, #50 e #51 apresentam falhas do workflow SMK-P4 nos heads auditados. Revise os jobs antes de tratá-las como regressões da G4. [G0](https://github.com/ovelhaaa/amy/actions/runs/47893985857) · [G0.1](https://github.com/ovelhaaa/amy/actions/runs/47926352263) · [G1](https://github.com/ovelhaaa/amy/actions/runs/47960946809)
+- #52 apresenta falha no workflow SMK-P4 do head auditado. [Firmware](https://github.com/ovelhaaa/amy/actions/runs/48134450342)
 - #53 tem execução granular bem-sucedida e execução SMK-P4 com falha. A revisão apontou bend ausente em notas sustentadas no Web MIDI. A G3.1 passou a manter ownership após soltar a tecla e exercitou esse cenário no laboratório. [Granular](https://github.com/ovelhaaa/amy/actions/runs/48167178947) · [Firmware](https://github.com/ovelhaaa/amy/actions/runs/48167178901) · [Comentário](https://github.com/ovelhaaa/amy/pull/53#discussion_r4848232319)
 - No head exato da #54, a CI granular e o workflow de Pages concluíram com sucesso. A API de review threads acessível com o conector retornou lista vazia na #54. [Granular](https://github.com/ovelhaaa/amy/actions/runs/48336603374) · [Pages](https://github.com/ovelhaaa/amy/actions/runs/48336603394)
 
