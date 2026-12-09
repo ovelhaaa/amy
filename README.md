@@ -1,4 +1,3 @@
-<<<<<<< ours
 # AMY - The high-performance fixed-point music synthesizer library
 
 AMY is a fast and small music synthesizer library written in C with (so far) Python, Arduino, Javascript and GDScript bindings. It can easily be embedded into almost any program, architecture or microcontroller. 
@@ -178,15 +177,18 @@ It's good to understand what wire messages are but you don't need to construct t
  * [**Other AMY web demos**](https://shorepine.github.io/amy/)
 
  [![shore pine sound systems discord](https://raw.githubusercontent.com/shorepine/tulipcc/main/docs/pics/shorepine100.png) **Chat about AMY on our Discord!**](https://discord.gg/TzBFkUb8pG)
-=======
-# voxP4 vocal effects firmware
+
+## P4my — ESP32-P4 instrument
+
+The P4my firmware lives in [`smk-p4/`](smk-p4/README.md). It combines AMY synthesis, the PCM sampler and the experimental GRAIN engine. See the [G4 manual](docs/G4_MANUAL.md), [hardware qualification checklist](docs/G4_HARDWARE_QUALIFICATION.md), [granular laboratory](labs/granular/) and [boot splash documentation](smk-p4/docs/p4my_splash/README.md). The G4 profile is opt-in; physical qualification and persistent granular presets remain pending. The Pages laboratory URL is available only after a successful deployment.
+
+## Historical voxP4 firmware notes
 
 ESP-IDF firmware foundation for a low-latency ESP32-P4 vocal processor. The
-current milestone deliberately implements the measurable audio core—not pitch
-detection or harmonization. [`specs.md`](specs.md) is the architectural source of
-truth whenever this overview is incomplete.
+historical milestone deliberately implements the measurable audio core—not pitch
+detection or harmonization. The original description is retained below for historical reference; the current root `specs.md` describes SMK-S3, not voxP4. Build and milestone instructions below have not been revalidated against the consolidated tree.
 
-## Current architecture
+### Current architecture
 
 Mono I2S/DMA input → 80 Hz DF-II-transposed HPF → click-safe gate → soft-knee
 compressor → interpolated stereo delay → three-allpass diffuser and normalized
@@ -209,7 +211,7 @@ or expose partial coefficient sets. Profiling similarly publishes coherent
 cross-core snapshots through a 32-bit-atomic seqlock instead of sharing mutable
 64-bit counters.
 
-## Build for ESP32-P4
+### Build for ESP32-P4
 
 ESP-IDF **5.3 or newer** is expected because the component uses the standard-mode
 channel I2S driver. Configure the target and board pins before running:
@@ -220,7 +222,7 @@ idf.py build
 idf.py flash monitor
 ```
 
-## Host tests
+### Host tests
 
 ```sh
 cmake -S tests -B build-host
@@ -235,12 +237,11 @@ Hadamard energy, FDN silence and a ten-second bounded impulse response. See
 [`docs/benchmarking.md`](docs/benchmarking.md) for target profiling, memory,
 latency, deadline, and impulse-response procedures.
 
-## Next milestone
+### Next milestone
 
 Add an analysis tap with ×4 downsampling, asynchronous YIN/MPM, voiced/unvoiced
 classification, refined pitch marks, and TD-PSOLA. WSOLA, harmony voices, MIDI,
 formants, correction, and vocoder remain intentionally unimplemented.
->>>>>>> theirs
 
 ## SMK-S3 embedded application
 

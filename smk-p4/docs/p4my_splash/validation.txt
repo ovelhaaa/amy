@@ -1,0 +1,49 @@
+FINALIZATION & HARDENING — 2026-11-25 (baseline a8fd098)
+
+Implemented:
+- Explicit P4mySplash state machine: Inactive, Animating, FinalHold (250 ms),
+  WaitingForEngine (bounded wait_timeout_ms=8000), Exiting (180 ms fade), Closed.
+- Separated musical readiness (setEngineReady) from animation progress and
+  dismissal (Touch, MIDI Note On vel>0, ExplicitCommand, EngineError, ParentDeleted).
+- Non-intrusive MIDI Note On detection via relaxed atomic counter in UsbInput
+  (clock 0xF8, Active Sensing 0xFE, Note On vel=0 ignored; Note On passes to AMY).
+- Touch dismissal stops event bubbling so underlying Performance controls are never hit.
+- Render optimization: clamped timeline, final composition rendered once and frozen
+  during FinalHold/WaitingForEngine/Exiting (zero trig/invalidation/style churn),
+  exp() hoisted out of wave loop, setOpaIfChanged, lightweight Metrics.
+- Navigation regression fix in blueprint_test_suite.cpp:378 (separate commit):
+  ScreenId::Patterns (15) is the final enum entry, back() unwinds Patterns -> Scenes -> Diagnostics.
+  Note: run_preview.ps1 (full regression) still hits a pre-existing unrelated layout
+  overflow on ArpeggiatorScreen demo mode (screen 7 tab 0, w=784 in 640px panel).
+- P4my visual identity: "P4my" / "P4my SIM" header badge and About/System info
+  in DiagnosticsScreen (SISTEMA tab).
+
+PASS powershell -ExecutionPolicy Bypass -File smk-p4/ui-preview/run_splash.ps1
+  18/18 lifecycle cases: engine ready before/during/after animation, unavailable timeout,
+  init error, touch dismiss + non-propagation, MIDI Note On vel>0 vs vel=0/Clock/Sense,
+  idempotent dismiss, static wait freeze (wave_updates unchanged), 20/30 FPS, tick wrap,
+  parent deletion, invalid config, low-memory refusal, 50 create/delete cycles.
+  MEMORY object=4024 bytes (+48 B vs a8fd098 3976 B); initial LVGL delta=3736 bytes (+40 B);
+  repeated lifecycle leak=0 bytes; no splash timers.
+  HOST seek+software-render avg=1772.3 us, max=2822.7 us (91 frames; vs a8fd098 avg 2316.3 us, max 4835.1 us).
+  Exported PNGs (including 06_early_dismiss.png, 07_static_hold.png), p4my_preview.gif, replay.html.
+
+PASS powershell -ExecutionPolicy Bypass -File smk-p4/ui-preview/run_preview.ps1 -PreviewOnly
+  Genuine Performance exit, navigation preserved, 24 native 800x480 PNG captures (including 14d_about_p4my.png).
+
+FAIL powershell -ExecutionPolicy Bypass -File smk-p4/ui-preview/run_preview.ps1
+  blueprint_test_suite.cpp:378 fixed; blocked by pre-existing unrelated layout overflow
+  on screen 7 (Arpeggiator) tab 0 demo mode: coords=(168,270)..(951,289).
+
+PASS powershell -ExecutionPolicy Bypass -File smk-p4/tests/run_arp_015.ps1
+PASS powershell -ExecutionPolicy Bypass -File smk-p4/tests/run_step_sequencer_016a.ps1
+PASS powershell -ExecutionPolicy Bypass -File smk-p4/tests/run_pattern_library_017a.ps1
+
+PASS clean PlatformIO build guition-editor-8 (427.96 s) + check_blueprint_build.py:
+  CONFIG_SMKP4_BOOT_SPLASH=1, CONFIG_SMKP4_SPLASH_FPS=30 confirmed in sdkconfig.h.
+  RAM: 74276 bytes (22.7%, +76 B vs a8fd098 74200 B).
+  Flash: 1565266 bytes (9.3%, +468 B vs a8fd098 1564798 B).
+  ELF and BIN generated; no firmware upload.
+
+MANUAL physical cold boot, touch dismiss, USB MIDI Note On dismiss, 20/30 FPS, audio/I2S deadlines.
+NOT RUN firmware upload or physical measurements.

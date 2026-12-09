@@ -940,7 +940,8 @@ typedef struct global_state {
     uint32_t overload_threshold_us;
     uint16_t overload_blocks;
 
-    // Runtime allocation failures since amy_start (see amy_oom).
+    // Runtime allocation/resource exhaustion failures since amy_start.
+    // Checked preparation increments without logging (see amy_oom for legacy).
     uint32_t oom_count;
 } global_state_t;
 
@@ -973,6 +974,22 @@ void amy_grab_lock();
 void amy_release_lock();
 void amy_deltas_reset();
 void add_delta_to_queue(struct delta *d, struct delta **queue);
+// Owner-only preparation primitives. OK certifies this operation only, never
+// patch Materialized/Ready. Not for ISR, render, or Note On/Off paths.
+typedef enum {
+    AMY_RESOURCE_OK,
+    AMY_RESOURCE_INVALID,
+    AMY_RESOURCE_NO_MEMORY,
+    AMY_RESOURCE_CAPACITY,
+    AMY_RESOURCE_STALE
+} amy_resource_result;
+// Atomic destination insertion, stable wrap-relative order. All nodes acquired
+// before publication; pool growth is retained as engine-owned reusable capacity.
+// Caller supplies count contiguous delta values (next is ignored). Exhaustion
+// increments amy_get_oom_count() without logging or blocking on a retry.
+amy_resource_result add_delta_batch_to_queue_checked(const struct delta *values,
+                                                    uint16_t count, struct delta **queue);
+amy_resource_result delta_get_checked(const struct delta *from, struct delta **out);
 void amy_add_event_internal(amy_event *e, uint16_t base_osc);
 void amy_event_to_deltas_queue(amy_event *e, uint16_t base_osc, struct delta **queue);
 int web_audio_buffer(float *samples, int length);
@@ -1012,6 +1029,23 @@ int8_t oscs_init();
 void alloc_osc(int osc, uint8_t *max_num_breakpoints_per_bpset_or_null);
 void free_osc(int osc);
 bool ensure_osc_allocd(int osc, uint8_t *max_num_breakpoints_per_bpset_or_null);
+struct amy_osc_capacity_request {
+    uint16_t osc;
+    uint8_t breakpoints[MAX_BREAKPOINT_SETS];
+};
+struct amy_osc_preparation;
+// Reserves detached synthinfo + mod_synthinfo + envelope vectors for the whole
+// bounded bank. Does not apply patch parameters or reserve maps/containers/FX.
+// Initialize *out to NULL; a nonempty output is rejected. Same engine owner
+// throughout; discard before engine reset/stop. No thread or
+// request-ID protocol. Do not retain across engine lifetime changes.
+amy_resource_result amy_osc_bank_prepare(const struct amy_osc_capacity_request *requests,
+                                        uint16_t count, struct amy_osc_preparation **out);
+// Preflights every target before swapping any block. Preserves current DSP
+// values/state; publishes capacity only. Success consumes and NULLs the token.
+// Failure leaves token owned by caller for discard. No allocation at commit.
+amy_resource_result amy_osc_bank_commit(struct amy_osc_preparation **prepared);
+void amy_osc_bank_discard(struct amy_osc_preparation **prepared);
 void patches_init(int max_memory_patches);
 void patches_deinit();
 void parse_algo_source(char* message, int16_t *vals);
@@ -1181,6 +1215,20 @@ extern void interp_partials_note_on(uint16_t osc);
 extern void interp_partials_note_off(uint16_t osc);
 extern int interp_partials_max_partials_for_patch(int interp_partials_patch_number);
 extern void patches_load_patch(amy_event *e); 
+// Owner-only resource admission. Normal event loads opt in with
+// AMY_PATCH_CHECKED_RESOURCE_ADMISSION; the default loader remains compatible.
+// ASSIGNED is NOT a materialization/Ready ACK:
+// patch parsing and delta execution still have void/drop-on-OOM paths.
+typedef enum {
+    AMY_PATCH_RESOURCES_ASSIGNED,
+    AMY_PATCH_INVALID_REQUEST,
+    AMY_PATCH_UNKNOWN_PATCH,
+    AMY_PATCH_INVALID_COST,
+    AMY_PATCH_NO_VOICES,
+    AMY_PATCH_NO_OSCS,
+    AMY_PATCH_NO_INSTRUMENT_MEMORY
+} amy_patch_result;
+extern amy_patch_result patches_load_patch_checked(amy_event *e);
 extern void patches_event_has_voices(amy_event *e, struct delta **queue);
 extern void patches_reset_patch(int patch_number);
 extern void patches_reset();
@@ -1212,6 +1260,12 @@ extern void instruments_init(int num_instruments);
 extern void instruments_deinit();
 extern void instruments_reset();
 extern void instrument_add_new(int instrument_number, int num_voices, uint16_t *amy_voices, uint16_t patch_number, uint16_t oscs_per_voice, uint8_t bus, uint32_t flags);
+// Detached container + FIFOs only; no voice/DSP/MIDI side effects until commit.
+// Single engine owner; caller must commit or discard exactly once.
+struct instrument_info;
+extern struct instrument_info *instrument_prepare(int instrument_number, int num_voices, uint16_t *amy_voices, uint16_t patch_number, uint16_t oscs_per_voice, uint8_t bus, uint32_t flags);
+extern void instrument_commit(int instrument_number, struct instrument_info *prepared);
+extern void instrument_discard(struct instrument_info *prepared);
 extern void instrument_release(int instrument_number);
 extern void instrument_change_number(int old_instrument_number, int new_instrument_number);
 // "no voice" sentinel. Must stay outside the range of a real voice index:

@@ -539,6 +539,15 @@ int8_t global_init(amy_config_t c) {
 void global_deinit(void) {
     for (int bus = 0; bus < AMY_NUM_BUSES; ++bus)  filters_deinit(bus);
     free(amy_global.bus[0]);
+    // Match amy_init_lock on restart; no render worker may be active here.
+#if defined(_WIN32)
+    DeleteCriticalSection(&amy_queue_lock);
+#elif defined(_POSIX_THREADS) && !defined(__EMSCRIPTEN__)
+    pthread_mutex_destroy(&amy_queue_lock);
+#elif defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
+    vSemaphoreDelete(amy_queue_lock);
+    amy_queue_lock = NULL;
+#endif
 }
 
 // Convert to and from the log-frequency scale.
@@ -701,7 +710,17 @@ void amy_event_to_deltas_queue(amy_event *e, uint16_t base_osc, struct delta **q
     if (AMY_IS_SET(e->synth)) {
         if (AMY_IS_SET(e->patch_number) || AMY_IS_SET(e->num_voices) || AMY_IS_SET(e->oscs_per_voice)) {
             amy_execute_deltas();
+#ifdef AMY_PATCH_CHECKED_RESOURCE_ADMISSION
+            amy_patch_result result = patches_load_patch_checked(e);
+            if (result != AMY_PATCH_RESOURCES_ASSIGNED) {
+                fprintf(stderr, "patch resource admission failed: %d\n", (int)result);
+                // Do not apply the remainder (notes, controls, synth-tier
+                // properties) of a rejected load to the previous instrument.
+                goto end;
+            }
+#else
             patches_load_patch(e);
+#endif
         }
         // Execute any other commands in this event.
         patches_event_has_voices(e, queue);
@@ -972,7 +991,10 @@ void amy_deltas_reset() {
     amy_global.delta_qsize = 0;
 }
 
-void alloc_osc(int osc, uint8_t *max_num_breakpoints) {
+// Allocate/reset by pointer: preparation must never install temporary pointers
+// in synth/msynth, even for an unowned osc.
+static struct synthinfo *alloc_osc_block(int osc, const uint8_t *max_num_breakpoints,
+                                       struct mod_synthinfo **mod) {
     peek_stack("alloc_osc");
     uint8_t default_num_breakpoints[MAX_BREAKPOINT_SETS] = {DEFAULT_NUM_BREAKPOINTS, DEFAULT_NUM_BREAKPOINTS};
     if (max_num_breakpoints == NULL) {
@@ -985,24 +1007,127 @@ void alloc_osc(int osc, uint8_t *max_num_breakpoints) {
                                amy_global.config.ram_caps_events);
     // On OOM leave the osc NULL; the voice goes silent instead of crashing.
     if (ptr == NULL) {
-        amy_oom("alloc_osc: out of memory allocating osc %d\n", osc);
-        synth[osc] = NULL;
-        msynth[osc] = NULL;
-        return;
+        *mod = NULL;
+        return NULL;
     }
-    synth[osc] = (struct synthinfo *)ptr;
-    msynth[osc] = (struct mod_synthinfo *)(ptr + sizeof(struct synthinfo));
+    struct synthinfo *state = (struct synthinfo *)ptr;
+    *mod = (struct mod_synthinfo *)(ptr + sizeof(struct synthinfo));
     // Point to the breakpoint sets.
     uint8_t *breakpoint_area = ptr + sizeof(struct synthinfo) + sizeof(struct mod_synthinfo);
     for (int i=0; i < MAX_BREAKPOINT_SETS; ++i) {
-        synth[osc]->max_num_breakpoints[i] = max_num_breakpoints[i];
-        synth[osc]->breakpoint_times[i] = (uint32_t *)breakpoint_area;
+        state->max_num_breakpoints[i] = max_num_breakpoints[i];
+        state->breakpoint_times[i] = (uint32_t *)breakpoint_area;
         breakpoint_area +=  max_num_breakpoints[i] * sizeof(uint32_t);  // must be a multiple of 4 bytes
-        synth[osc]->breakpoint_values[i] = (float *)breakpoint_area;
+        state->breakpoint_values[i] = (float *)breakpoint_area;
         breakpoint_area += sizeof(float) * max_num_breakpoints[i];
     }
-    reset_osc(osc);
-    //fprintf(stderr, "alloc_osc %d (0x%lx) num_breakpoints %d,%d\n", osc, (long)synth[osc], synth[osc]->max_num_breakpoints[0], synth[osc]->max_num_breakpoints[1]);
+    reset_osc_by_pointer(state, *mod);
+    state->osc = osc;
+    return state;
+}
+
+void alloc_osc(int osc, uint8_t *max_num_breakpoints) {
+    synth[osc] = alloc_osc_block(osc, max_num_breakpoints, &msynth[osc]);
+    if (synth[osc] == NULL) amy_oom("alloc_osc: out of memory allocating osc %d\n", osc);
+}
+
+struct osc_preparation_entry {
+    uint16_t osc, voice;
+    struct synthinfo *expected, *replacement;
+    struct mod_synthinfo *expected_mod, *replacement_mod;
+    uint8_t capacity[MAX_BREAKPOINT_SETS];
+};
+
+struct amy_osc_preparation {
+    uint16_t count;
+    struct osc_preparation_entry entries[];
+};
+
+void amy_osc_bank_discard(struct amy_osc_preparation **prepared) {
+    if (prepared == NULL || *prepared == NULL) return;
+    for (uint16_t i = 0; i < (*prepared)->count; ++i)
+        free((*prepared)->entries[i].replacement);
+    free(*prepared);
+    *prepared = NULL;
+}
+
+amy_resource_result amy_osc_bank_prepare(const struct amy_osc_capacity_request *requests,
+                                        uint16_t count, struct amy_osc_preparation **out) {
+    // A nonempty output is caller-owned. Never overwrite/leak a live token.
+    if (out == NULL || *out != NULL || requests == NULL || count == 0 || count > AMY_OSCS ||
+        synth == NULL || msynth == NULL || osc_to_voice == NULL) return AMY_RESOURCE_INVALID;
+    for (uint16_t i = 0; i < count; ++i) {
+        if (requests[i].osc >= AMY_OSCS) return AMY_RESOURCE_INVALID;
+        for (int set = 0; set < MAX_BREAKPOINT_SETS; ++set)
+            if (requests[i].breakpoints[set] > MAX_BREAKPOINTS) return AMY_RESOURCE_INVALID;
+        for (uint16_t j = 0; j < i; ++j)
+            if (requests[j].osc == requests[i].osc) return AMY_RESOURCE_INVALID;
+    }
+    struct amy_osc_preparation *p = malloc_caps(sizeof(*p) + count * sizeof(p->entries[0]),
+                                                amy_global.config.ram_caps_events);
+    if (p == NULL) { ++amy_global.oom_count; return AMY_RESOURCE_NO_MEMORY; }
+    p->count = 0;
+    for (uint16_t i = 0; i < count; ++i) {
+        struct osc_preparation_entry *entry = &p->entries[i];
+        entry->osc = requests[i].osc;
+        entry->voice = osc_to_voice[entry->osc];
+        entry->expected = synth[entry->osc];
+        entry->expected_mod = msynth[entry->osc];
+        for (int set = 0; set < MAX_BREAKPOINT_SETS; ++set) {
+            entry->capacity[set] = MAX(DEFAULT_NUM_BREAKPOINTS, requests[i].breakpoints[set]);
+            if (entry->expected != NULL)
+                entry->capacity[set] = MAX(entry->capacity[set], entry->expected->max_num_breakpoints[set]);
+        }
+        entry->replacement = alloc_osc_block(entry->osc, entry->capacity, &entry->replacement_mod);
+        ++p->count;
+        if (entry->replacement == NULL) {
+            amy_osc_bank_discard(&p);
+            ++amy_global.oom_count;
+            return AMY_RESOURCE_NO_MEMORY;
+        }
+    }
+    *out = p;
+    return AMY_RESOURCE_OK;
+}
+
+amy_resource_result amy_osc_bank_commit(struct amy_osc_preparation **prepared) {
+    if (prepared == NULL || *prepared == NULL) return AMY_RESOURCE_INVALID;
+    struct amy_osc_preparation *p = *prepared;
+    // Complete preflight before the first irreversible pointer swap.
+    for (uint16_t i = 0; i < p->count; ++i) {
+        struct osc_preparation_entry *entry = &p->entries[i];
+        if (synth[entry->osc] != entry->expected || msynth[entry->osc] != entry->expected_mod ||
+            osc_to_voice[entry->osc] != entry->voice) return AMY_RESOURCE_STALE;
+        if (entry->replacement == NULL || entry->replacement_mod == NULL) return AMY_RESOURCE_INVALID;
+        for (int set = 0; set < MAX_BREAKPOINT_SETS; ++set)
+            if (entry->replacement->max_num_breakpoints[set] < entry->capacity[set])
+                return AMY_RESOURCE_INVALID;
+    }
+    for (uint16_t i = 0; i < p->count; ++i) {
+        struct osc_preparation_entry *entry = &p->entries[i];
+        struct synthinfo *old = entry->expected, *replacement = entry->replacement;
+        if (old != NULL) {
+            // Preserve the *current* state, not a stale snapshot from prepare.
+            // Only envelope vector addresses/capacities belong to the new block.
+            struct synthinfo fresh = *replacement;
+            *replacement = *old;
+            *entry->replacement_mod = *entry->expected_mod;
+            for (int set = 0; set < MAX_BREAKPOINT_SETS; ++set) {
+                replacement->breakpoint_times[set] = fresh.breakpoint_times[set];
+                replacement->breakpoint_values[set] = fresh.breakpoint_values[set];
+                replacement->max_num_breakpoints[set] = fresh.max_num_breakpoints[set];
+                const int n = old->max_num_breakpoints[set];
+                memcpy(replacement->breakpoint_times[set], old->breakpoint_times[set], n * sizeof(uint32_t));
+                memcpy(replacement->breakpoint_values[set], old->breakpoint_values[set], n * sizeof(float));
+            }
+        }
+        synth[entry->osc] = replacement;
+        msynth[entry->osc] = entry->replacement_mod;
+        entry->replacement = NULL; // ownership transferred; discard cannot free active blocks
+        free(old);
+    }
+    amy_osc_bank_discard(prepared);
+    return AMY_RESOURCE_OK;
 }
 
 void free_osc(int osc) {
@@ -1596,7 +1721,7 @@ void play_delta(struct delta *d) {
                     //if(synth[osc]->filter_type != FILTER_NONE) reset_filter(osc);
                     // We no longer reset the phase here; instead, we reset phase when an oscillator falls silent.
                     // But if a trigger_phase is set, use that.
-                    if (AMY_IS_SET(synth[osc]->trigger_phase))
+                    if (AMY_IS_SET(synth[osc]->trigger_phase) && msynth[osc]->last_amp == 0)
                         synth[osc]->phase = F2P(synth[osc]->trigger_phase);
 
                     // restart the waveforms
@@ -1614,7 +1739,13 @@ void play_delta(struct delta *d) {
                     // trigger the mod source, if we have one
                     uint16_t mod_osc = synth[osc]->mod_source;
                     if(AMY_IS_SET(mod_osc)) {
-                        if (AMY_IS_SET(synth[mod_osc]->trigger_phase))
+                        if (AMY_IS_SET(synth[mod_osc]->trigger_phase)
+                            && (msynth[mod_osc]->last_amp == 0
+#if defined(AMY_EXCLUSIVE_FM_PHASE_RESTART)
+                                // Safe only for a source private to this voice.
+                                || msynth[osc]->last_amp == 0
+#endif
+                            ))
                             synth[mod_osc]->phase = F2P(synth[mod_osc]->trigger_phase);
                         synth[mod_osc]->note_on_clock = amy_global.total_samples;  // Need a note_on_clock to have envelope work correctly.
                         switch(synth[mod_osc]->wave) {
@@ -2390,6 +2521,63 @@ struct delta *delta_get(struct delta *from) {
     }
     d->next = NULL;
     return d;
+}
+
+// Checked clients never abort at the pool ceiling and never hide allocation
+// failure behind a diagnostic. Legacy delta_get keeps its original semantics.
+amy_resource_result delta_get_checked(const struct delta *from, struct delta **out) {
+    if (out == NULL) return AMY_RESOURCE_INVALID;
+    *out = NULL;
+    if (free_deltas_pool == NULL) {
+        if (next_delta_block >= MAX_DELTA_BLOCKS) { ++amy_global.oom_count; return AMY_RESOURCE_CAPACITY; }
+        struct delta *block = deltas_pool_alloc(DELTA_BLOCK_SIZE, NULL);
+        if (block == NULL) { ++amy_global.oom_count; return AMY_RESOURCE_NO_MEMORY; }
+        free_deltas_pool = delta_blocks[next_delta_block++] = block;
+    }
+    struct delta *d = free_deltas_pool;
+    free_deltas_pool = d->next;
+    if (from != NULL) {
+        d->data = from->data;
+        d->param = from->param;
+        d->time = from->time;
+        d->osc = from->osc;
+    }
+    d->next = NULL;
+    *out = d;
+    return AMY_RESOURCE_OK;
+}
+
+amy_resource_result add_delta_batch_to_queue_checked(const struct delta *values,
+                                                    uint16_t count, struct delta **queue) {
+    if (queue == NULL || (count && values == NULL)) return AMY_RESOURCE_INVALID;
+    if (count > MAX_DELTA_BLOCKS * DELTA_BLOCK_SIZE) { ++amy_global.oom_count; return AMY_RESOURCE_CAPACITY; }
+    amy_grab_lock();
+    struct delta *staged = NULL;
+    struct delta **tail = &staged;
+    for (uint16_t i = 0; i < count; ++i) {
+        struct delta *d;
+        amy_resource_result result = delta_get_checked(&values[i], &d);
+        if (result != AMY_RESOURCE_OK) {
+            delta_release_list(staged);
+            amy_release_lock();
+            return result;
+        }
+        *tail = d;
+        tail = &d->next;
+    }
+    // No fallible operations beyond this point. Same insertion order and
+    // comparator as add_delta_to_queue, including equal timestamps and wrap.
+    while (staged != NULL) {
+        struct delta *d = staged;
+        staged = d->next;
+        struct delta **pptr = queue;
+        while (*pptr && AMY_TIME_GEQ(d->time, (*pptr)->time)) pptr = &(*pptr)->next;
+        d->next = *pptr;
+        *pptr = d;
+    }
+    if (queue == &amy_global.delta_queue) amy_global.delta_qsize += count;
+    amy_release_lock();
+    return AMY_RESOURCE_OK;
 }
 
 struct delta *delta_release(struct delta *d) {

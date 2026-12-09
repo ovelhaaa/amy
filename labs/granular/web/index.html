@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>P4my · Laboratório Granular</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./lab.js"></script>
+</head>
+<body>
+<main>
+  <header class="masthead">
+    <div><span class="brand">P4my / G3.1</span><h1>Laboratório Granular</h1></div>
+    <div class="engine"><span id="status" role="status">Áudio desligado</span><button id="start" class="primary" disabled>Ativar áudio</button></div>
+  </header>
+  <section class="source" aria-label="Fonte e ajustes">
+    <label>Fonte<select id="demo"><option value="choir">Coro sintético</option><option value="harmonic">Harmônicos estéreo</option><option value="pulse">Percussão</option><option value="noise">Ruído filtrado</option></select></label>
+    <label class="button file">Abrir WAV<input id="file" type="file" accept=".wav,audio/wav"></label>
+    <label>Preset<select id="preset"></select></label>
+    <label>Seed<input id="seed" type="number" min="0" max="4294967295" value="73"></label>
+    <label>Pool<select id="pool"><option>8</option><option selected>16</option><option>32</option><option>64</option></select></label>
+    <label>Emitters<select id="emitters"><option>1</option><option selected>4</option><option>8</option></select></label>
+    <label>Nota raiz<input id="root" type="number" min="0" max="127" value="60"></label>
+    <label>BPM de referência<input id="bpm" type="number" min="20" max="300" value="120"></label>
+  </section>
+  <section class="scope" aria-label="Waveform e telemetria">
+    <div class="scope-heading"><strong id="sample-name">Coro sintético</strong><span id="freeze-state"></span><label class="check"><input id="visual" type="checkbox" checked>Visualizar</label></div>
+    <canvas id="wave" height="235" role="img" aria-label="Forma de onda, região selecionada, scan e grãos ativos"></canvas>
+    <div class="region"><label>Início<input id="region-start" type="range" min="0" max="1000" value="0"></label><label>Fim<input id="region-end" type="range" min="0" max="1000" value="1000"></label></div>
+    <div class="metrics"><div><span>Nível</span><meter id="level" min="0" max="1" low=".45" high=".82" optimum=".3" value="0"></meter></div><span id="grains">0 / 16 grãos</span><span id="voices">0 emitters</span><span id="drops">0 descartes</span><span id="fires">0 grãos/s</span></div>
+  </section>
+  <section class="control-panel"><h2>Performance</h2><div id="primary-controls" class="knobs"></div><details><summary>Avançado</summary><div id="extra-controls" class="knobs"></div></details></section>
+  <section class="performance" aria-label="Performance e gravação">
+    <div class="transport"><button id="play" class="primary">Play</button><button id="stop">Stop</button><button id="hold" aria-pressed="false">Hold</button><button id="freeze" aria-pressed="false">Freeze</button><button id="panic">Panic</button><button id="midi">Web MIDI</button></div>
+    <output id="midi-map" aria-live="polite"></output>
+    <div id="keys" class="keyboard" aria-label="Teclado virtual"></div>
+    <div class="exports"><a id="fixture-manifest" href="./fixtures/manifest.json" hidden>Manifesto das fixtures</a><button id="record">Gravar saída</button><button id="wav" disabled>Exportar WAV</button><button id="json">Exportar preset JSON</button><button id="bundle" disabled>Exportar trio ZIP</button><label class="button file">Importar JSON<input id="import" type="file" accept=".json,application/json"></label></div>
+  </section>
+  <section id="ab" class="control-panel" aria-label="Comparação A/B" hidden>
+    <h2>Comparação A/B</h2>
+    <div class="transport"><label>Cenário<select id="ab-case"></select></label>
+      <button id="ab-0">A</button><button id="ab-1">B</button><button id="ab-2">C</button><button id="ab-3">D</button><button id="ab-stop">Parar</button>
+      <label class="check"><input type="checkbox" id="ab-level">Igualar RMS</label>
+    </div>
+  </section>
+  <section class="control-panel"><details><summary>Diagnósticos</summary>
+    <p id="diagnostics">Ative o áudio para medir o DSP.</p>
+    <div class="exports"><button id="capture" aria-pressed="false">Capturar sessão</button>
+      <button id="session">Exportar sessão JSON</button></div>
+  </details></section>
+</main>
+</body>
+</html>

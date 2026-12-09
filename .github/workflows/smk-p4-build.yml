@@ -1,0 +1,221 @@
+name: SMK-P4 Firmware Build
+
+on:
+  push:
+    branches: [main, feature/smk-p4-smk25-integration-0142, feature/smk-p4-arpeggiator-015, feature/smk-p4-global-tempo-0151]
+    paths: ['smk-p4/**', 'smk-s3/**', 'src/**', 'shared/**', 'tests/*smk_link*', 'tests/*smk_touch_note*', '.github/workflows/smk-p4-build.yml']
+  pull_request:
+    branches: [main, feature/smk-p4-harmonic-pads-019a1, codex/p4my-g0-audio-capture, codex/p4my-g01-recording, codex/p4my-g1-playback, codex/p4my-g2-sampler, codex/p4my-g31-granular]
+    paths: ['smk-p4/**', 'smk-s3/**', 'src/**', 'shared/**', 'tests/*smk_link*', 'tests/*smk_touch_note*', '.github/workflows/smk-p4-build.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: lvgl/lvgl
+          ref: v9.3.0
+          path: smk-p4/managed_components/lvgl__lvgl
+          persist-credentials: false
+      - name: Protocol, touch gesture and display geometry regressions
+        shell: pwsh
+        run: |
+          ./tests/run_smk_link.ps1
+          ./smk-p4/tests/run_host.ps1
+          python -m unittest discover -s smk-p4/tests/hardware_017b -v
+          ./smk-p4/tests/run_usb.ps1
+          ./smk-p4/tests/run_performance_014.ps1
+          ./smk-p4/tests/run_smk25_0142.ps1
+          ./smk-p4/tests/run_retrigger_probe.ps1
+          ./smk-p4/tests/run_amy.ps1 -Voices 4 | Tee-Object build/profile4_tests.log
+          ./smk-p4/tests/run_amy.ps1 -Voices 6 | Tee-Object build/profile6_tests.log
+          ./smk-p4/tests/run_amy.ps1 -Voices 8 | Tee-Object build/profile8_tests.log
+          ./smk-p4/tests/run_amy.ps1 -Voices 8 -SoundLibrary
+          ./smk-p4/tests/run_harmony.ps1
+          git worktree add --detach build/arp_015_baseline f4eeb0d8d450a9bd06a3553415c151d28ed3d9f3
+          if ($LASTEXITCODE) { throw 'Could not prepare the 0.14.2 PCM baseline' }
+          ./smk-p4/tests/run_arp_015.ps1 -Runtime -BaselineRoot build/arp_015_baseline
+          git worktree add --detach build/tempo_015_baseline 2db72a01292f1d93cc25301e294f3697afe97019
+          if ($LASTEXITCODE) { throw 'Could not prepare the 0.15 PCM baseline' }
+          ./smk-p4/tests/run_arp_015.ps1 -Runtime -BaselineRoot build/tempo_015_baseline
+          ./smk-p4/tests/run_sound_editor.ps1
+          python smk-p4/tests/audit_patch_library.py --check
+          python smk-p4/tests/summarize_polyphony.py
+  sample-g1-host:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: lvgl/lvgl
+          ref: v9.3.0
+          path: smk-p4/managed_components/lvgl__lvgl
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: PCM, WAV, contextual pickup and Audio Owner
+        shell: pwsh
+        run: |
+          ./smk-p4/tests/run_g1.ps1
+          ./smk-p4/tests/run_g2.ps1 -Sanitize
+          ./smk-p4/ui-preview/run_preview.ps1 -LvglOnly
+          ./smk-p4/tests/run_g1_panel.ps1
+          ./smk-p4/tests/run_g1_panel.ps1 -G2
+          ./smk-p4/tests/run_g1_panel.ps1 -G3
+          ./smk-p4/tests/run_harmony.ps1
+          git worktree add --detach build/g01_baseline 19c3f668a8b16affcc199cf210dfd2eef50f6bd2
+          if ($LASTEXITCODE) { throw 'Could not create G0.1 PCM baseline' }
+          ./smk-p4/tests/run_g1_runtime.ps1 -BaselineRoot build/g01_baseline
+          git worktree add --detach build/g1_baseline ddc61495360f883a3ff347b09276573fd6cb7047
+          if ($LASTEXITCODE) { throw 'Could not create G1 PCM baseline' }
+          ./smk-p4/tests/run_g1_runtime.ps1 -G2 -BaselineRoot build/g1_baseline
+          ./smk-p4/tests/run_g1_runtime.ps1 -G2 -SharedFx
+          git worktree add --detach build/g2_baseline b4bf75710423060b6c42739861306f99642d92d7
+          if ($LASTEXITCODE) { throw "Could not create the audited G2 PCM baseline" }
+          ./smk-p4/tests/run_g1_runtime.ps1 -G3 -BaselineRoot build/g2_baseline
+      - uses: actions/upload-artifact@v4
+        with:
+          name: p4my-g2-wav-fixtures
+          path: |
+            build/g2/fixtures/*.wav
+            build/g2-fx/fixtures/*.wav
+            docs/G2_TEST_RESULTS.md
+          if-no-files-found: error
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: smk-p4
+            environment: guition-display
+          - project: smk-p4
+            environment: guition-link
+          - project: smk-p4
+            environment: guition-standalone
+          - project: smk-p4
+            environment: guition-standalone-blueprint
+            voices: 4
+          - project: smk-p4
+            environment: guition-standalone-blueprint-6
+            voices: 6
+          - project: smk-p4
+            environment: guition-standalone-blueprint-8
+            voices: 8
+          - project: smk-p4
+            environment: guition-sound-library-8
+            voices: 8
+            audit_flags: --sound-library --environment guition-sound-library-8
+          - project: smk-p4
+            environment: guition-unified-engine-8
+            voices: 8
+            audit_flags: --sound-library --unified-engine --environment guition-unified-engine-8
+          - project: smk-p4
+            environment: guition-harmony-8
+            voices: 8
+            audit_flags: --sound-library --unified-engine --harmony --environment guition-harmony-8
+          - project: smk-p4
+            environment: guition-factory-8
+            voices: 8
+            audit_flags: --sound-library --unified-engine --harmony --full-factory --environment guition-factory-8
+          - project: smk-p4
+            environment: guition-editor-8
+            voices: 8
+            audit_flags: --sound-library --unified-engine --harmony --full-factory --sound-editor --environment guition-editor-8
+          - project: smk-p4
+            environment: guition-editor-8-bench
+            voices: 8
+            audit_flags: --sound-library --unified-engine --harmony --full-factory --sound-editor --musical --environment guition-editor-8-bench
+          - project: smk-p4
+            environment: guition-editor-8-capture-g0
+            voices: 8
+            audit_flags: --sound-library --unified-engine --harmony --full-factory --sound-editor --environment guition-editor-8-capture-g0
+          - project: smk-p4
+            environment: guition-editor-8-bench-capture-g0
+            voices: 8
+            audit_flags: --sound-library --unified-engine --harmony --full-factory --sound-editor --musical --environment guition-editor-8-bench-capture-g0
+          - project: smk-p4
+            environment: guition-editor-8-bench-capture-g01
+            voices: 8
+            audit_flags: --sound-library --unified-engine --harmony --full-factory --sound-editor --musical --environment guition-editor-8-bench-capture-g01
+          - project: smk-p4
+            environment: guition-editor-8-bench-sample-g1
+            voices: 8
+            audit_flags: --sound-library --unified-engine --harmony --full-factory --sound-editor --musical --environment guition-editor-8-bench-sample-g1
+          - project: smk-p4
+            environment: guition-editor-8-bench-sample-g2
+            voices: 8
+            audit_flags: --sound-library --unified-engine --harmony --full-factory --sound-editor --musical --environment guition-editor-8-bench-sample-g2
+          - project: smk-p4
+            environment: guition-editor-8-bench-sample-g2-fx
+            voices: 8
+            audit_flags: --sound-library --unified-engine --harmony --full-factory --sound-editor --musical --environment guition-editor-8-bench-sample-g2-fx
+          - project: smk-p4
+            environment: guition-editor-8-bench-granular-g3
+            voices: 8
+            audit_flags: --sound-library --unified-engine --harmony --full-factory --sound-editor --musical --environment guition-editor-8-bench-granular-g3
+          - project: smk-s3
+            environment: esp32-s3-link
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned PlatformIO Core
+        run: python -m pip install platformio==6.1.18
+      - name: Compile controller firmware (no flash)
+        run: pio run -d ${{ matrix.project }} -e ${{ matrix.environment }}
+      - name: Verify S3 P4 profile actually disables local rendering
+        if: matrix.project == 'smk-s3'
+        run: python -c "from pathlib import Path; assert '#define CONFIG_SMKS3_P4_HEADLESS 1' in Path('smk-s3/.pio/build/esp32-s3-link/config/sdkconfig.h').read_text()"
+      - name: Verify Blueprint target and safe hardware defaults
+        if: startsWith(matrix.environment, 'guition-standalone-blueprint') || matrix.environment == 'guition-sound-library-8' || matrix.environment == 'guition-unified-engine-8' || matrix.environment == 'guition-harmony-8' || matrix.environment == 'guition-factory-8' || startsWith(matrix.environment, 'guition-editor-8')
+        run: python smk-p4/tests/check_blueprint_build.py --voices ${{ matrix.voices }} ${{ matrix.audit_flags }}
+      - name: Verify standalone target and safe hardware defaults
+        if: matrix.environment == 'guition-standalone'
+        run: python smk-p4/tests/check_standalone_build.py
+
+  blueprint-live-host:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install platformio==6.1.18
+      - name: Resolve pinned LVGL via existing firmware build
+        run: pio run -d smk-p4 -e guition-standalone-blueprint
+      - name: Demo regression, live adapter lifecycle and real AMY coexistence
+        shell: pwsh
+        run: |
+          ./smk-p4/ui-preview/run_preview.ps1
+          foreach ($voices in @(4, 6, 8)) {
+            ./smk-p4/tests/run_amy.ps1 -Voices $voices
+            if ($LASTEXITCODE) { throw "AMY profile $voices failed" }
+            ./smk-p4/tests/run_blueprint_adapter.ps1 -Voices $voices
+            if ($LASTEXITCODE) { throw "UI profile $voices failed" }
+          }
+          ./smk-p4/tests/run_amy.ps1 -Voices 8 -SoundLibrary
+          ./smk-p4/tests/run_blueprint_adapter.ps1 -Voices 8 -SoundLibrary
+          ./smk-p4/tests/run_unified_probe.ps1
+          ./smk-p4/tests/run_unified_ui.ps1
+          ./smk-p4/tests/run_harmony.ps1
+          ./smk-p4/tests/run_harmony_ui.ps1
+          ./smk-p4/tests/run_sound_editor_ui.ps1
+          ./smk-p4/tests/run_fx_tests.ps1 all
+          python smk-p4/tests/generate_factory_library.py --check
+          python -m unittest discover -s smk-p4/tests -p test_factory_library.py
+          ./smk-p4/tests/run_factory_runtime.ps1
+          ./smk-p4/tests/run_factory_ui.ps1
+          python smk-p4/tests/summarize_unified_engine.py

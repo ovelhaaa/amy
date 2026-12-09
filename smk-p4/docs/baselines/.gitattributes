@@ -1,0 +1,2 @@
+standalone_03a.sdkconfig -text whitespace=cr-at-eol
+standalone_03a.dependencies.lock -text whitespace=cr-at-eol
