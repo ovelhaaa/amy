@@ -58,7 +58,7 @@ class MidiLearnManager {
 
     // Otherwise check if this CC matches any existing mapping
     for (const [key, map] of this.mappings.entries()) {
-      if (map.cc === ccNumber && (map.channel === channel || map.channel === 0)) {
+      if (window.synthStateManager.supports(key) && map.cc === ccNumber && (map.channel === channel || map.channel === 0)) {
         const norm = value / 127.0;
         const mappedVal = map.min + norm * (map.max - map.min);
 
@@ -72,7 +72,7 @@ class MidiLearnManager {
             junoSlider.value = mappedVal;
             if (window.juno106Panel) window.juno106Panel.setVcfParam(key, mappedVal);
           } else {
-            window.synthStateManager.setParam(key, mappedVal, false);
+            window.synthStateManager.setParam(key, mappedVal);
             // If it's a generic slider mapped by data-param (like volume), update it
             const genericSlider = document.querySelector(`input[type="range"][data-param="${key}"]`);
             if (genericSlider) genericSlider.value = mappedVal;

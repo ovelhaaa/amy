@@ -27,10 +27,10 @@ class InteractiveEnvelopeCanvas {
   }
 
   updateParams(attackMs, decayMs, sustainLevel, releaseMs, curveType = 0) {
-    this.points.attackMs = Math.max(1, attackMs);
-    this.points.decayMs = Math.max(5, decayMs);
+    this.points.attackMs = attackMs;
+    this.points.decayMs = decayMs;
     this.points.sustainLevel = Math.max(0, Math.min(1, sustainLevel));
-    this.points.releaseMs = Math.max(5, releaseMs);
+    this.points.releaseMs = releaseMs;
     this.points.curveType = curveType;
     this.render();
   }
@@ -44,6 +44,7 @@ class InteractiveEnvelopeCanvas {
       const y = e.clientY - rect.top;
       const target = this.hitTest(x, y);
       if (target) {
+        window.synthStateManager.beginGesture();
         this.isDragging = true;
         this.dragTarget = target;
       }
@@ -69,6 +70,7 @@ class InteractiveEnvelopeCanvas {
 
     window.addEventListener('mouseup', () => {
       if (this.isDragging) {
+        window.synthStateManager.endGesture();
         this.isDragging = false;
         this.dragTarget = null;
         this.render();
@@ -129,36 +131,36 @@ class InteractiveEnvelopeCanvas {
     const plotH = h - padding * 2;
 
     if (this.dragTarget === 'A') {
-      const atk = Math.max(1, Math.min(3000, (x - padding) * 10));
+      const atk = Math.max(0, Math.min(3000, (x - padding) * 10));
       this.points.attackMs = atk;
       if (this.egIndex === 0) {
-        window.synthStateManager.setParam('amp_attack', atk, false);
+        window.synthStateManager.setParam('amp_attack', atk);
       } else {
-        window.synthStateManager.setParam('eg1_attack', atk, false);
+        window.synthStateManager.setParam('eg1_attack', atk);
       }
     } else if (this.dragTarget === 'D') {
-      const dec = Math.max(5, Math.min(5000, (x - padding) * 12));
+      const dec = Math.max(0, Math.min(5000, (x - padding) * 12));
       this.points.decayMs = dec;
       if (this.egIndex === 0) {
-        window.synthStateManager.setParam('amp_decay', dec, false);
+        window.synthStateManager.setParam('amp_decay', dec);
       } else {
-        window.synthStateManager.setParam('eg1_decay', dec, false);
+        window.synthStateManager.setParam('eg1_decay', dec);
       }
     } else if (this.dragTarget === 'S') {
       const sus = Math.max(0, Math.min(1.0, (h - padding - y) / plotH));
       this.points.sustainLevel = sus;
       if (this.egIndex === 0) {
-        window.synthStateManager.setParam('amp_sustain', sus, false);
+        window.synthStateManager.setParam('amp_sustain', sus);
       } else {
-        window.synthStateManager.setParam('eg1_sustain', sus, false);
+        window.synthStateManager.setParam('eg1_sustain', sus);
       }
     } else if (this.dragTarget === 'R') {
-      const rel = Math.max(5, Math.min(6000, (x - padding) * 14));
+      const rel = Math.max(0, Math.min(6000, (x - padding) * 14));
       this.points.releaseMs = rel;
       if (this.egIndex === 0) {
-        window.synthStateManager.setParam('amp_release', rel, false);
+        window.synthStateManager.setParam('amp_release', rel);
       } else {
-        window.synthStateManager.setParam('eg1_release', rel, false);
+        window.synthStateManager.setParam('eg1_release', rel);
       }
     }
 

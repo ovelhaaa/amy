@@ -157,15 +157,6 @@ class BleMidiManager {
   dispatchMidi(status, channel, data1, data2) {
     const msgType = status & 0xF0;
 
-    // Log to monitor
-    if (window.amyAudioBridge && window.amyAudioBridge.onMidiLog) {
-      window.amyAudioBridge.onMidiLog({
-        type: 'MIDI',
-        source: 'BLE',
-        data: [status, data1, data2]
-      });
-    }
-
     // 1. Note On / Note Off
     if (msgType === 0x90) {
       if (data2 > 0) {
@@ -192,9 +183,6 @@ class BleMidiManager {
       }
     } else if (msgType === 0xB0) {
       // 2. Control Change
-      if (window.midiLearnManager) {
-        window.midiLearnManager.processMidiMessage(channel, data1, data2);
-      }
       if (window.amyAudioBridge) {
         window.amyAudioBridge.controlChange(channel, data1, data2);
       }

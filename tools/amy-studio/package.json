@@ -4,6 +4,7 @@
   "description": "AMY Synthesizer Desktop Studio, Patch Editor and ESP32-S3 Hardware Manager",
   "main": "server.js",
   "scripts": {
+    "test": "node test/rom.js && node test/inventory.js --check && node test/e1.test.js && node ../../tests/test_synth_parity.js",
     "start": "node server.js",
     "py": "python server.py"
   },

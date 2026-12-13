@@ -79,6 +79,7 @@ class PadBankManager {
 
   setBank(bankIdx) {
     if (bankIdx < 0 || bankIdx >= 4) return;
+    if (bankIdx === 3) return;
     this.activeBank = bankIdx;
     const bLetters = ['a', 'b', 'c', 'd'];
     if (window.esp32HardwareSync && window.esp32HardwareSync.isConnected) {
@@ -220,6 +221,7 @@ class PadBankManager {
       bBtn.style.fontSize = '9px';
       bBtn.style.padding = '2px 8px';
       bBtn.innerText = bLabel;
+      if (idx === 3) { bBtn.disabled = true; bBtn.title = "Indisponível"; }
       bBtn.addEventListener('click', () => this.setBank(idx));
       btnGroup.appendChild(bBtn);
     });

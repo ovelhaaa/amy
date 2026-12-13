@@ -1,191 +1,155 @@
-/**
- * AMY Bridge - Interface with the AMY C Engine via WebAssembly / AudioWorklet
- */
-
+// docs/amy.js publishes amy_module only after amy_start_web(). The async
+// live-start binding returns void; verify both WebAudio and the render clock.
 class AmyAudioBridge {
-  constructor() {
+  constructor(timeoutMs = 5000) {
+    this.timeoutMs = timeoutMs;
     this.isReady = false;
     this.isPlaying = false;
-    this.sampleRate = 44100;
-    this.renderLoad = 0;
-    this.activeVoices = 0;
+    this.sampleRate = null;
+    this.queue = [];
+    this.error = null;
     this.analyserNode = null;
     this.waveformData = new Uint8Array(512);
     this.spectrumData = new Uint8Array(256);
-    this.onStatusChange = null;
-    this.onMidiLog = null;
   }
-
-  async init() {
-    if (this.isReady) return true;
-
-    // Wait for docs/amy.js Emscripten module to initialize and bind C-API
-    return new Promise((resolve) => {
-      let attempts = 0;
-      const checkReady = () => {
-        attempts++;
-        if (window.amy_c_api || typeof amy_add_message === 'function' || typeof amy_send === 'function' || window.amy_module) {
-          this.isReady = true;
-          console.log("[AMY Bridge] WebAssembly AMY core is ready.");
-          if (this.onStatusChange) this.onStatusChange({ ready: true });
-          resolve(true);
-        } else if (attempts < 50) {
-          setTimeout(checkReady, 100);
-        } else {
-          console.log("[AMY Bridge] AMY core will finalize on user click.");
-          resolve(false);
-        }
-      };
-      checkReady();
-    });
+  get moduleAvailable() { return !!window.amy_c_api; }
+  init() {
+    const api = window.amy_c_api;
+    this.isReady = !!(window.amy_module && typeof api?.send_wire === 'function' &&
+      typeof api.process_single_midi_byte === 'function' && typeof api.ticks_ms === 'function');
+    return this.isReady;
   }
-
-  async startAudio() {
-    if (this.isPlaying) return true;
-
-    try {
-      console.log("[AMY Bridge] Starting AudioWorklet...");
-      if (typeof amy_live_start_web === 'function') {
-        await amy_live_start_web();
-        this.isPlaying = true;
-        console.log("[AMY Bridge] Audio output started successfully.");
-      } else if (typeof amy_js_start === 'function') {
-        if (!document.amyboard_settings) {
-          document.amyboard_settings = { midi_input: { selectedIndex: -1 }, midi_output: { selectedIndex: -1 } };
-        }
-        await amy_js_start();
-        this.isPlaying = true;
-        console.log("[AMY Bridge] amy_js_start completed.");
+  report(error = null) {
+    this.error = error;
+    this.onStatusChange?.({ready:this.isReady,playing:this.isPlaying,error});
+  }
+  startAudio() {
+    if (this.starting) return this.starting;
+    if (this.isPlaying) return Promise.resolve(true);
+    if (window.navigator?.userActivation && !window.navigator.userActivation.isActive) {
+      this.report('Clique para ativar o áudio');
+      return Promise.resolve(false);
+    }
+    this.starting = this.unlock().catch(err => {
+      this.isPlaying = false;
+      const discarded = this.queue.length;
+      this.queue.length = 0;
+      this.report(err.message + (discarded ? ' · MIDI descartado: '+discarded : ''));
+      return false;
+    }).finally(() => { this.starting = null; });
+    this.report();
+    return this.starting;
+  }
+  async unlock() {
+    const deadline = Date.now()+this.timeoutMs;
+    const poll = async predicate => {
+      while (!predicate()) {
+        if (Date.now() >= deadline) throw new Error('Timeout AMY');
+        await new Promise(resolve => setTimeout(resolve,10));
       }
-
-      if (this.onStatusChange) this.onStatusChange({ playing: true });
-      return true;
-    } catch (err) {
-      console.error("[AMY Bridge] Error starting audio output:", err);
+    };
+    await poll(()=>this.init());
+    if (typeof window.amy_live_start_web !== 'function') throw new Error('Saída AMY indisponível');
+    // Keep the underlying flight even on timeout. A late resolution must
+    // neither create a second device nor release stale note-ons.
+    if (!this.output) {
+      this.output = Promise.resolve(window.amy_live_start_web()).catch(err => {
+        this.output = null;
+        throw err;
+      });
+    }
+    const bounded = async operation => {
+      let timer;
+      try {
+        return await Promise.race([operation,new Promise((_,reject) => {
+          timer = setTimeout(()=>reject(new Error('Timeout de saída')),Math.max(0,deadline-Date.now()));
+        })]);
+      } finally { clearTimeout(timer); }
+    };
+    if (await bounded(this.output) === false) {
+      this.output = null;
+      throw new Error('Saída AMY recusada');
+    }
+    const device = () => window.miniaudio?.devices?.find(d=>d?.webaudio);
+    await poll(device);
+    const context = device().webaudio;
+    if (context.state === 'suspended') await bounded(context.resume());
+    const tick = window.amy_c_api.ticks_ms();
+    await poll(()=>context?.state === 'running' && window.amy_c_api.ticks_ms() !== tick);
+    this.sampleRate = context.sampleRate ?? null;
+    context.onstatechange = () => {
+      if (context.state !== 'running') {
+        this.isPlaying = false;
+        this.report('Saída suspensa');
+      }
+    };
+    this.isPlaying = true;
+    if (!window.synthStateManager.applyFullPatch()) throw new Error('Patch pendente');
+    for (const bytes of this.queue.splice(0)) this.sendMidi(bytes);
+    this.report(this.droppedMidi ? 'MIDI descartado: '+this.droppedMidi : null);
+    return true;
+  }
+  sendWire(command) {
+    if (!command || !this.isPlaying || !this.init()) {
+      this.report('Comando recusado · AMY indisponível');
       return false;
     }
+    if (window.amy_c_api.send_wire(command) === false) return false;
+    this.onMidiLog?.({type:'WIRE',raw:command});
+    return true;
   }
-
-  sendWire(wireCommand) {
-    if (!wireCommand) return;
-    if (typeof amy_add_message === 'function') {
-      amy_add_message(wireCommand);
-    } else if (window.amy_c_api && window.amy_c_api.send_wire) {
-      window.amy_c_api.send_wire(wireCommand);
-    } else {
-      console.log("[AMY Wire Fallback]:", wireCommand);
-    }
-
-    if (this.onMidiLog) {
-      this.onMidiLog({ type: 'WIRE', raw: wireCommand });
-    }
-  }
-
   sendMidi(bytes) {
-    if (!bytes || bytes.length === 0) return;
-    const processByte = (window.amy_c_api && window.amy_c_api.process_single_midi_byte) || window.amy_process_single_midi_byte;
-    if (processByte) {
-      for (let i = 0; i < bytes.length; i++) {
-        processByte(bytes[i], 1);
+    if (!this.isPlaying) {
+      if (this.starting && this.queue.length < 256) {
+        this.queue.push([...bytes]);
+        return true;
       }
+      const dropped = this.queue.length + 1;
+      this.queue.length = 0;
+      this.droppedMidi = (this.droppedMidi ?? 0) + dropped;
+      this.report('MIDI recusado · ative o áudio ou reduza eventos');
+      return false;
     }
-
-    if (this.onMidiLog) {
-      this.onMidiLog({ type: 'MIDI', data: bytes });
-    }
+    for (const b of bytes) window.amy_c_api.process_single_midi_byte(b,1);
+    this.onMidiLog?.({type:'MIDI',data:bytes});
+    return true;
   }
-
-  noteOn(channel, note, velocity = 1.0) {
-    this.startAudio();
-    const status = 0x90 | (channel & 0x0F);
-    const velByte = Math.round(Math.max(1, Math.min(127, velocity * 127)));
-    this.sendMidi([status, note & 0x7F, velByte]);
+  noteOn(channel,note,velocity=1) {
+    if (!velocity) return this.noteOff(channel,note);
+    return this.sendMidi([144 | (channel&15),note&127,Math.max(1,Math.min(127,Math.round(127*velocity)))]);
   }
-
-  noteOff(channel, note) {
-    const status = 0x80 | (channel & 0x0F);
-    this.sendMidi([status, note & 0x7F, 0]);
+  noteOff(channel,note) { return this.sendMidi([128 | (channel&15),note&127,0]); }
+  pitchBend(channel,bend) {
+    const value = Math.round(8192+8191*bend);
+    return this.sendMidi([224 | (channel&15),value&127,(value>>7)&127]);
   }
-
-  pitchBend(channel, bendValue) {
-    const midiVal = Math.round(8192 + bendValue * 8191);
-    const lsb = midiVal & 0x7F;
-    const msb = (midiVal >> 7) & 0x7F;
-    const status = 0xE0 | (channel & 0x0F);
-    this.sendMidi([status, lsb, msb]);
+  controlChange(channel,cc,value) {
+    return this.sendMidi([176 | (channel&15),cc&127,Math.max(0,Math.min(127,Math.round(value)))]);
   }
-
-  controlChange(channel, controller, value) {
-    const status = 0xB0 | (channel & 0x0F);
-    const valByte = Math.round(Math.max(0, Math.min(127, value)));
-    this.sendMidi([status, controller & 0x7F, valByte]);
-  }
-
-  programChange(channel, patchNumber) {
-    const status = 0xC0 | (channel & 0x0F);
-    this.sendMidi([status, patchNumber & 0x7F]);
-  }
-
+  programChange() { this.report('Program Change indisponível'); return false; }
   panic() {
-    console.log("[AMY Bridge] PANIC: Stopping all notes.");
-    this.sendWire("S131072Z"); // RESET_ALL_NOTES (131072)
-    for (let ch = 0; ch < 16; ch++) {
-      this.controlChange(ch, 123, 0); // All Notes Off CC
-      this.controlChange(ch, 120, 0); // All Sound Off CC
-      this.controlChange(ch, 64, 0);  // Sustain Off
-    }
-  }
-
-  resetEngine() {
-    console.log("[AMY Bridge] RESET: Re-initializing AMY engine state.");
-    this.sendWire("S32768Z"); // RESET_AMY
-  }
-
-  getMetrics() {
-    let load = 0;
-    if (window.amy_c_api && window.amy_c_api.render_load) {
-      load = window.amy_c_api.render_load();
-    }
-    return {
-      renderLoad: (load * 100).toFixed(1),
-      isPlaying: this.isPlaying,
-      sampleRate: this.sampleRate
-    };
-  }
-
-  getWaveformData() {
-    // Generates active audio visualization or falls back to synthetic waveform based on active notes
-    if (this.analyserNode) {
-      this.analyserNode.getByteTimeDomainData(this.waveformData);
-    } else {
-      // Simulate live oscilloscope activity when playing
-      const now = Date.now() / 100.0;
-      for (let i = 0; i < this.waveformData.length; i++) {
-        if (this.isPlaying && window.studioKeyboard && window.studioKeyboard.activeKeys.size > 0) {
-          const s = Math.sin(now + i * 0.15) * 40 + 128;
-          this.waveformData[i] = s;
-        } else {
-          this.waveformData[i] = 128;
-        }
+    this.queue.length = 0;
+    if (!this.isPlaying) return;
+    this.sendWire('S131072Z');
+    for (let ch=0; ch<16; ch++) {
+      for (const cc of [64,123,120]) {
+        for (const b of [176 | ch,cc,0]) window.amy_c_api.process_single_midi_byte(b,1);
       }
     }
+  }
+  getMetrics() {
+    return {renderLoad:this.isPlaying ? window.amy_c_api.render_load?.() ?? null : null,
+      isPlaying:this.isPlaying,sampleRate:this.sampleRate};
+  }
+  getWaveformData() {
+    if (!this.analyserNode || !this.isPlaying) return null;
+    this.analyserNode.getByteTimeDomainData(this.waveformData);
     return this.waveformData;
   }
-
   getSpectrumData() {
-    if (this.analyserNode) {
-      this.analyserNode.getByteFrequencyData(this.spectrumData);
-    } else {
-      for (let i = 0; i < this.spectrumData.length; i++) {
-        if (this.isPlaying && window.studioKeyboard && window.studioKeyboard.activeKeys.size > 0) {
-          this.spectrumData[i] = Math.max(0, Math.sin(i * 0.3) * 180 + Math.random() * 40);
-        } else {
-          this.spectrumData[i] = 0;
-        }
-      }
-    }
+    if (!this.analyserNode || !this.isPlaying) return null;
+    this.analyserNode.getByteFrequencyData(this.spectrumData);
     return this.spectrumData;
   }
 }
-
 window.amyAudioBridge = new AmyAudioBridge();

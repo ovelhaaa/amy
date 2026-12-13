@@ -115,7 +115,7 @@ class AmyVisualizerEngine {
   }
 
   drawOledDisplay() {
-    if (!this.oledCtx || !this.oledCanvas) return;
+    if (!this.oledCtx || !this.oledCanvas || !this.oledCanvas.getClientRects().length) return;
     const ctx = this.oledCtx;
     const canvas = this.oledCanvas;
 
@@ -150,12 +150,6 @@ class AmyVisualizerEngine {
     const pStr = `#${String(p.id).padStart(3, '0')} ${p.name.padEnd(12, ' ')} [POLY] 120BPM`;
     ctx.fillText(pStr, 2, 10);
 
-    // Status Dots
-    ctx.fillStyle = '#00FF88';
-    ctx.fillRect(245, 3, 5, 5);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillText('USB', 252, 10);
-
     // Knob Gauges for 8 Macros
     ctx.fillStyle = '#00F3FF';
     ctx.fillText(`KNOB BANK A (MACROS)`, 2, 21);
@@ -188,37 +182,12 @@ class AmyVisualizerEngine {
   renderOledSystem(ctx) {
     ctx.fillStyle = '#00F3FF';
     ctx.font = '10px "JetBrains Mono", monospace';
-    ctx.fillText('SYSTEM DIAGNOSTICS [ESP32-S3 DevKitC]', 2, 10);
-
-    ctx.strokeStyle = '#444444';
-    ctx.beginPath(); ctx.moveTo(0, 12.5); ctx.lineTo(284, 12.5); ctx.stroke();
-
-    ctx.fillStyle = '#FFAA00';
-    ctx.fillText('CPU: 240MHz (Core 1 Audio / Core 0 Ctrl)', 2, 25);
-    ctx.fillStyle = '#00FF88';
-    ctx.fillText('DSP LOAD: 12.4% | VOICES: 08/16 | UNDERRUNS: 0', 2, 40);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillText('INT RAM: 320 KB | PSRAM: 8.0 MB | FLASH: 16 MB', 2, 55);
-    ctx.fillStyle = '#AAAAAA';
-    ctx.fillText('I2S DAC: PCM5102A 48kHz Stereo | USB: SMK25 V2', 2, 70);
+    ctx.fillText('Telemetria indisponível', 2, 10);
   }
 
   renderOledMidi(ctx) {
     ctx.fillStyle = '#00F3FF';
-    ctx.font = '10px "JetBrains Mono", monospace';
-    ctx.fillText('MIDI MONITOR (USB HOST & VIRTUAL)', 2, 10);
-
-    ctx.strokeStyle = '#444444';
-    ctx.beginPath(); ctx.moveTo(0, 12.5); ctx.lineTo(284, 12.5); ctx.stroke();
-
-    ctx.fillStyle = '#00FF88';
-    ctx.fillText('CH01 | NOTE ON  | NOTE: 060 (C4) | VEL: 100', 2, 26);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillText('CH01 | CC 074   | CUTOFF FREQ    | VAL: 085', 2, 40);
-    ctx.fillStyle = '#888888';
-    ctx.fillText('CH01 | PITCH BND| BEND: 0.000    | VAL: 8192', 2, 54);
-    ctx.fillStyle = '#666666';
-    ctx.fillText('CH01 | NOTE OFF | NOTE: 060 (C4) | VEL: 000', 2, 68);
+    ctx.fillText('Monitor indisponível', 2, 10);
   }
 
   renderOledSequencer(ctx) {

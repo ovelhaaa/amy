@@ -175,13 +175,6 @@ class StudioSceneManager {
     this.scenes[index] = captured;
     this.render();
 
-    // Flash persistence command if connected
-    if (window.esp32HardwareSync && window.esp32HardwareSync.isConnected) {
-      const safeName = captured.name.replace(/\s+/g, '_');
-      window.esp32HardwareSync.sendSerialCommand(`scene_save ${safeName}`);
-      window.esp32HardwareSync.log(`[Scene Manager] Cena #${index + 1} gravada na Flash SPIFFS!`, "success");
-    }
-
     alert(`Cena #${index + 1} capturada com sucesso a partir do estado atual!`);
   }
 
@@ -278,19 +271,7 @@ class StudioSceneManager {
     }
 
     const btnFlash = document.getElementById('btnSaveScenesFlash');
-    if (btnFlash) {
-      btnFlash.addEventListener('click', () => {
-        if (!window.esp32HardwareSync || !window.esp32HardwareSync.isConnected) {
-          alert("Conecte o ESP32-S3 via Serial para gravar as cenas na Flash!");
-          return;
-        }
-        this.scenes.forEach(sc => {
-          const safeName = sc.name.replace(/\s+/g, '_');
-          window.esp32HardwareSync.sendSerialCommand(`scene_save ${safeName}`);
-        });
-        alert("Todas as 8 cenas foram gravadas na Flash SPIFFS do ESP32!");
-      });
-    }
+    if (btnFlash) btnFlash.disabled = true;
   }
 }
 

@@ -51,31 +51,59 @@ document.addEventListener('DOMContentLoaded', async () => {
   // 10. Setup Juno-106 Controls
   setupJunoControls();
 
-  // 11. Setup DX7 SysEx Importer
-  setupDx7SysExImporter();
-
   // 12. Setup MIDI Learn Controller
   setupMidiLearn();
 
   // 13. Setup Terminal & Telemetry
   setupTerminal();
 
-  // 14. Auto-initialize AMY WebAssembly engine
-  if (window.amyAudioBridge) {
-    await window.amyAudioBridge.init();
+  const bridge = window.amyAudioBridge;
+  const state = window.synthStateManager;
+  const status = document.getElementById('audioStatusText');
+  function showStatus() {
+    status.textContent = state.error || bridge.error || (bridge.isPlaying && !state.pending
+      ? 'AMY local · ' + (bridge.sampleRate ? bridge.sampleRate+' Hz' : 'taxa desconhecida')
+      : bridge.starting ? 'AMY · iniciando…' : 'AMY · clique para ativar · pendente');
+    status.previousElementSibling.classList.toggle('online',bridge.isPlaying && !state.pending);
   }
-
-  // 15. Subscribe to State Changes to update UI & Envelopes
-  window.synthStateManager.subscribe((patch, changedProp, source) => {
-    updateUiFromState(patch, changedProp);
+  bridge.onStatusChange = showStatus;
+  state.subscribe(patch => {
+    updateUiFromState(patch);
+    showStatus();
   });
+  state.notify('init');
+  function unlock(event) {
+    if (!event.isTrusted || event.repeat) return;
+    if (!bridge.isPlaying) bridge.startAudio();
+    else if (state.error) state.applyFullPatch();
+  }
+  document.addEventListener('pointerdown',unlock,true);
+  document.addEventListener('keydown',unlock,true);
+  window.addEventListener('blur', () => state.endGesture());
 
-  // Setup click-to-start audio unlock
-  document.body.addEventListener('click', () => {
-    if (window.amyAudioBridge && !window.amyAudioBridge.isPlaying) {
-      window.amyAudioBridge.startAudio();
-    }
-  }, { once: true });
+  for (const id of ['btnConnectEsp32','btnUploadFlash','btnBackupSpiffs','fileRestoreS3b',
+      'btnExportCpp','fileImportSyx','btnRecordWav','terminalInput']) {
+    const el = document.getElementById(id);
+    el.disabled = true;
+    el.title = 'Indisponível neste perfil local';
+    if (el.parentElement.tagName === 'LABEL') el.parentElement.title = el.title;
+  }
+  for (const id of ['viewAdditive','viewJuno','viewFm','viewSamples','viewScenes','viewHardware','viewMidi']) {
+    const tab = document.querySelector('[data-view="'+id+'"]');
+    tab.disabled = true;
+    tab.title = 'Indisponível neste perfil local';
+    document.getElementById(id).inert = true;
+  }
+  for (const id of ['modMatrixContainer','eg1Canvas']) {
+    const card = document.getElementById(id).closest('.panel-card');
+    card.inert = true;
+    card.querySelector('.card-title').append(' · indisponível');
+  }
+  document.getElementById('layerSplitContainer').title = 'Experimental · fora do patch';
+  document.getElementById('padBankContainer').title = 'Experimental · fora do patch';
+  document.getElementById('hudScenesContainer')?.setAttribute('inert','');
+  document.querySelector('[data-view="viewSequencer"]').append(' · experimental');
+  document.getElementById('hudMacrosContainer')?.setAttribute('title','Macros locais');
 });
 
 // ══════════════════════════════════════════════════════════
@@ -86,8 +114,9 @@ function populatePatchDropdown() {
   if (!select) return;
   select.innerHTML = '';
 
+  select.add(new Option('Init · custom','custom'));
   const groups = {};
-  AMY_FACTORY_PATCHES.forEach(p => {
+  AMY_FACTORY_PATCHES.slice(0,256).forEach(p => {
     if (!groups[p.category]) groups[p.category] = [];
     groups[p.category].push(p);
   });
@@ -105,6 +134,7 @@ function populatePatchDropdown() {
   }
 
   select.addEventListener('change', (e) => {
+    if (e.target.value === 'custom') return window.synthStateManager.loadCustom();
     const patchId = parseInt(e.target.value);
     window.synthStateManager.loadFactoryPatch(patchId);
   });
@@ -113,8 +143,8 @@ function populatePatchDropdown() {
 // ══════════════════════════════════════════════════════════
 // ROTARY KNOB & SLIDER INTERACTIONS
 // ══════════════════════════════════════════════════════════
-function setupKnobInteractions() {
-  const knobs = document.querySelectorAll('.knob-container');
+function setupKnobInteractions(root = document) {
+  const knobs = root.querySelectorAll('.knob-container');
 
   knobs.forEach(knob => {
     let startY = 0;
@@ -131,27 +161,17 @@ function setupKnobInteractions() {
       const step = range / 150.0;
       let newVal = Math.max(min, Math.min(max, startVal + deltaY * step));
 
-      // Update Knob visual angle (-135deg to +135deg)
-      const norm = (newVal - min) / range;
-      const angle = -135 + norm * 270;
-      const ptr = knob.querySelector('.knob-pointer');
-      if (ptr) ptr.style.transform = `rotate(${angle}deg)`;
-
-      // Update Value Label
-      const valLabel = document.getElementById(`val_${param}`);
-      if (valLabel) {
-        valLabel.innerText = newVal >= 100 ? newVal.toFixed(0) : newVal.toFixed(1);
-      }
-
       // Update Synth State
       if (isMacro) {
         window.synthStateManager.setMacro(macroIdx, newVal);
       } else {
-        window.synthStateManager.setParam(param, newVal, false);
+        window.synthStateManager.setParam(param, newVal);
       }
     };
 
     const onMouseUp = () => {
+      window.synthStateManager.endGesture();
+      window.removeEventListener('blur', onMouseUp);
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
     };
@@ -164,9 +184,11 @@ function setupKnobInteractions() {
       }
 
       e.preventDefault();
+      window.synthStateManager.beginGesture();
       startY = e.clientY;
       startVal = parseFloat(knob.dataset.current || ((min + max) / 2));
       window.addEventListener('mousemove', onMouseMove);
+      window.addEventListener('blur', onMouseUp);
       window.addEventListener('mouseup', onMouseUp);
     });
 
@@ -176,8 +198,17 @@ function setupKnobInteractions() {
     });
   });
 
+  if (root !== document) return;
+  for (const select of document.querySelectorAll('select[data-param]')) {
+    select.addEventListener('change',()=>window.synthStateManager.setParam(select.dataset.param, Number(select.value)));
+  }
   // Range Sliders
   document.querySelectorAll('input[type="range"]').forEach(slider => {
+    if (slider.dataset.param) {
+      slider.addEventListener('pointerdown',()=>window.synthStateManager.beginGesture());
+      slider.addEventListener('change',()=>window.synthStateManager.endGesture());
+      slider.addEventListener('pointerup',()=>window.synthStateManager.endGesture());
+    }
     slider.addEventListener('input', (e) => {
       const param = e.target.dataset.param;
       const val = parseFloat(e.target.value);
@@ -206,6 +237,11 @@ function setupKnobInteractions() {
 // ══════════════════════════════════════════════════════════
 function setupJunoControls() {
   document.querySelectorAll('.juno-slider').forEach(slider => {
+    if (slider.dataset.param) {
+      slider.addEventListener('pointerdown',()=>window.synthStateManager.beginGesture());
+      slider.addEventListener('change',()=>window.synthStateManager.endGesture());
+      slider.addEventListener('pointerup',()=>window.synthStateManager.endGesture());
+    }
     slider.addEventListener('input', (e) => {
       const param = e.target.dataset.juno;
       const val = parseFloat(e.target.value);
@@ -222,38 +258,6 @@ function setupJunoControls() {
       const mode = btn.dataset.chorusMode;
       window.juno106Panel.setChorus(mode);
     });
-  });
-}
-
-// ══════════════════════════════════════════════════════════
-// YAMAHA DX7 SYSEX IMPORTER
-// ══════════════════════════════════════════════════════════
-function setupDx7SysExImporter() {
-  const input = document.getElementById('fileImportSyx');
-  if (!input) return;
-
-  input.addEventListener('change', (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      try {
-        const bytes = new Uint8Array(evt.target.result);
-        const patches = Dx7SysExImporter.parseSysEx(bytes);
-        if (patches.length > 0) {
-          patches.forEach(p => AMY_FACTORY_PATCHES.push(p));
-          populatePatchDropdown();
-          window.synthStateManager.loadFactoryPatch(patches[0].id);
-          alert(`Sucesso: ${patches.length} patch(es) do Yamaha DX7 importados e prontos para tocar!`);
-        } else {
-          alert("Nenhum patch DX7 válido encontrado no arquivo .syx.");
-        }
-      } catch (err) {
-        alert("Erro ao decodificar SysEx: " + err.message);
-      }
-    };
-    reader.readAsArrayBuffer(file);
   });
 }
 
@@ -438,6 +442,8 @@ function setupSequencerGrid() {
 // NAVIGATION TABS & SWITCHING
 // ══════════════════════════════════════════════════════════
 function switchView(viewId) {
+  const view = document.getElementById(viewId);
+  if (!view || view.inert) return;
   const tabBtns = document.querySelectorAll('.tab-button');
   const viewContainers = document.querySelectorAll('.view-container');
 
@@ -476,33 +482,7 @@ function setupViewTabs() {
 // HEADER ACTIONS, RECORDER & HARDWARE SYNC
 // ══════════════════════════════════════════════════════════
 function setupHeaderControls() {
-  // WAV Audio Recorder Button
-  const btnRec = document.getElementById('btnRecordWav');
-  if (btnRec) {
-    btnRec.addEventListener('click', () => {
-      const rec = window.amyAudioRecorder;
-      if (rec.isRecording) {
-        rec.stopRecording();
-        btnRec.innerText = '🔴 GRAVAR WAV';
-        btnRec.classList.remove('btn-danger');
-      } else {
-        rec.startRecording();
-        btnRec.innerText = '⏹ GRAVANDO...';
-        btnRec.classList.add('btn-danger');
-      }
-    });
-  }
-
   document.getElementById('btnPanic')?.addEventListener('click', () => {
-    // 1. Panic AMY WebAudio Bridge
-    if (window.amyAudioBridge) window.amyAudioBridge.panic();
-
-    // 2. Panic connected ESP32-S3 hardware
-    if (window.esp32HardwareSync && window.esp32HardwareSync.isConnected) {
-      window.esp32HardwareSync.sendSerialCommand('panic');
-      window.esp32HardwareSync.sendWireIfConnected('S131072Z');
-    }
-
     // 3. Stop sequencer if running
     if (window.amyStudioSequencer && window.amyStudioSequencer.isPlaying) {
       window.amyStudioSequencer.stop();
@@ -525,6 +505,7 @@ function setupHeaderControls() {
     if (window.amyStudioSequencer) {
       window.amyStudioSequencer.heldNotes = [];
     }
+    window.amyAudioBridge.panic();
   });
 
   document.getElementById('btnSeqPlay')?.addEventListener('click', (e) => {
@@ -569,30 +550,8 @@ function setupHeaderControls() {
   document.getElementById('btnUndo')?.addEventListener('click', () => window.synthStateManager.undo());
   document.getElementById('btnRedo')?.addEventListener('click', () => window.synthStateManager.redo());
 
-  document.getElementById('btnConnectEsp32')?.addEventListener('click', async () => {
-    const sync = window.esp32HardwareSync;
-    if (sync.isConnected) {
-      await sync.disconnectSerial();
-      document.getElementById('btnConnectEsp32').innerText = '🔌 CONECTAR ESP32';
-      document.getElementById('btnConnectEsp32').classList.remove('btn-danger');
-      document.getElementById('btnConnectEsp32').classList.add('btn-primary');
-    } else {
-      const ok = await sync.connectSerial();
-      if (ok) {
-        document.getElementById('btnConnectEsp32').innerText = '🔌 DESCONECTAR';
-        document.getElementById('btnConnectEsp32').classList.add('btn-danger');
-        document.getElementById('btnConnectEsp32').classList.remove('btn-primary');
-      }
-    }
-  });
-
-  document.getElementById('btnUploadFlash')?.addEventListener('click', () => {
-    const p = window.synthStateManager.currentPatch;
-    window.esp32HardwareSync.uploadPatchToFlash(p.id, p);
-  });
-
   document.getElementById('btnExportPatch')?.addEventListener('click', () => {
-    const patch = window.synthStateManager.currentPatch;
+    const patch = window.synthStateManager.exportPatch();
     const s3pBytes = window.esp32HardwareSync.packPatchToS3P(patch);
     const blob = new Blob([s3pBytes], { type: 'application/octet-stream' });
     const url = URL.createObjectURL(blob);
@@ -603,64 +562,20 @@ function setupHeaderControls() {
     URL.revokeObjectURL(url);
   });
 
-  // Export C++ Factory Table File
-  document.getElementById('btnExportCpp')?.addEventListener('click', () => {
-    if (window.cppPatchTableGenerator) {
-      window.cppPatchTableGenerator.downloadCppFile();
-    }
-  });
-
-  // Download Complete SPIFFS Backup (.s3b)
-  document.getElementById('btnBackupSpiffs')?.addEventListener('click', () => {
-    if (window.spiffsBackupManager) {
-      window.spiffsBackupManager.downloadBackup();
-    }
-  });
-
-  // Restore Complete SPIFFS Backup (.s3b)
-  document.getElementById('fileRestoreS3b')?.addEventListener('change', (e) => {
+  document.getElementById('fileImportPatch').addEventListener('change', async e => {
     const file = e.target.files[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async (evt) => {
-      try {
-        const bundle = await window.spiffsBackupManager.parseBackupFile(evt.target.result);
-        await window.spiffsBackupManager.restoreBackup(bundle, true);
-      } catch (err) {
-        alert("Erro ao restaurar backup .s3b: " + err.message);
-      }
-      e.target.value = '';
-    };
-    reader.readAsArrayBuffer(file);
-  });
-
-  document.getElementById('fileImportPatch')?.addEventListener('change', (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      try {
-        let loaded;
-        if (file.name.endsWith('.s3p')) {
-          const bytes = new Uint8Array(evt.target.result);
-          loaded = window.esp32HardwareSync.unpackS3P(bytes);
-        } else {
-          loaded = JSON.parse(evt.target.result);
-        }
-        window.synthStateManager.pushState();
-        window.synthStateManager.currentPatch = loaded;
-        window.synthStateManager.applyFullPatch();
-        window.synthStateManager.notify('all', 'import');
-        alert(`Patch "${loaded.name}" carregado com sucesso!`);
-      } catch (err) {
-        alert("Erro ao importar arquivo de patch: " + err.message);
-      }
-      e.target.value = ''; // Reset input
-    };
-    if (file.name.endsWith('.s3p')) {
-      reader.readAsArrayBuffer(file);
-    } else {
-      reader.readAsText(file);
+    e.target.value = '';
+    try {
+      if (file.size > MAX_PATCH_BYTES || !/\.(s3p|json)$/i.test(file.name))
+        throw new Error('Tipo ou tamanho inválido');
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const patch = window.esp32HardwareSync.decodeFile(bytes,/\.s3p$/i.test(file.name));
+      const details = Object.keys(patch.overrides).join(', ') || 'base';
+      if (confirm('Importação local S3P/JSON (sem P4) · '+patch.name+' · '+patch.origin+
+          ' · '+details+' · substituir patch local?')) window.synthStateManager.importPatch(patch);
+    } catch (err) {
+      alert('Importação recusada: '+err.message);
     }
   });
 
@@ -740,7 +655,8 @@ function renderHudMacros() {
     container.appendChild(card);
   });
 
-  setupKnobInteractions();
+  setupKnobInteractions(container);
+  updateUiFromState(window.synthStateManager.currentPatch);
 }
 
 function renderHudScenes() {
@@ -908,78 +824,40 @@ function logTerminal(msg, type = 'info') {
   win.scrollTop = win.scrollHeight;
 }
 
-function updateUiFromState(patch, changedProp) {
+function updateUiFromState(patch) {
+  const state = window.synthStateManager;
   const select = document.getElementById('patchSelect');
-  if (select && select.value != patch.id) {
-    select.value = patch.id;
-  }
+  select.value = patch.id ?? 'custom';
+  select.title = patch.name;
+  const eg = document.getElementById('eg0Canvas');
+  eg.inert = !state.supports('amp_attack');
+  eg.style.visibility = eg.inert ? 'hidden' : '';
+  if (!eg.inert) window.eg0Canvas.updateParams(patch.amp_attack,patch.amp_decay,
+    patch.amp_sustain,patch.amp_release,patch.eg0_type);
 
-  if (window.eg0Canvas) {
-    window.eg0Canvas.updateParams(patch.amp_attack, patch.amp_decay, patch.amp_sustain, patch.amp_release, patch.eg0_type);
-  }
-  if (window.eg1Canvas) {
-    window.eg1Canvas.updateParams(patch.eg1_attack, patch.eg1_decay, patch.eg1_sustain, patch.eg1_release, patch.eg1_type);
-  }
-
-  // Helper to update a single knob
-  const updateKnob = (key, val) => {
-    const knob = document.querySelector(`[data-param="${key}"]`);
-    if (knob) {
-      const min = parseFloat(knob.dataset.min || 0);
-      const max = parseFloat(knob.dataset.max || 100);
-      const pct = Math.max(0, Math.min(1, (val - min) / (max - min)));
-      const pointer = knob.querySelector('.knob-pointer');
-      if (pointer) {
-        const deg = -135 + (pct * 270);
-        pointer.style.transform = `rotate(${deg}deg)`;
-      }
-      const label = document.getElementById(`val_${key}`);
-      if (label) {
-        label.innerText = (val < 10 && !Number.isInteger(val)) ? val.toFixed(2) : Math.round(val);
-      }
+  for (const el of document.querySelectorAll('[data-param]')) {
+    const key = el.dataset.param;
+    const enabled = state.supports(key);
+    el.inert = !enabled;
+    el.disabled = !enabled;
+    el.style.opacity = enabled ? '' : '0.4';
+    el.title = enabled ? key : 'Indisponível neste perfil';
+    const label = document.getElementById('val_'+key);
+    if (!enabled) {
+      if (label) label.textContent = '—';
+      if (el.tagName === 'SELECT') el.selectedIndex = -1;
+      continue;
     }
-  };
-
-  // Update analog params
-  Object.keys(patch).forEach(key => {
-    updateKnob(key, patch[key]);
-    
-    // Also update dropdowns (like wave_type, filter_type)
-    const selects = document.querySelectorAll('select.patch-dropdown');
-    selects.forEach(s => {
-      if (s.onchange && s.onchange.toString().includes(`'${key}'`)) {
-        s.value = patch[key];
-      }
-    });
-  });
-
-  // Update macros
-  if (patch.macros && Array.isArray(patch.macros)) {
-    patch.macros.forEach((m, idx) => {
-      updateKnob(`macro_${idx}`, m.val);
-    });
-  }
-
-  // Update DX7 operators if present
-  if (patch.operators && Array.isArray(patch.operators)) {
-    patch.operators.forEach(op => {
-      updateKnob(`fm_op${op.opNum || op.id}_ratio`, op.ratio);
-      const ampVal = op.level !== undefined ? op.level : op.amp;
-      updateKnob(`fm_op${op.opNum || op.id}_amp`, ampVal);
-    });
-    updateKnob(`fm_op6_fb`, patch.feedback);
-    
-    const algoSelect = document.getElementById('dx7AlgoSelect');
-    if (algoSelect) algoSelect.value = patch.algorithm;
-  }
-
-  // Update Additive Harmonics if present
-  if (patch.harmonics && window.additiveHarmonicEditor) {
-    window.additiveHarmonicEditor.importData(patch.harmonics);
-  }
-
-  // Update Mod Matrix if present
-  if (patch.mod_matrix && window.modMatrixManager) {
-    window.modMatrixManager.importData(patch.mod_matrix);
+    const value = el.dataset.macro === undefined ? patch[key] : patch.macros[el.dataset.macro].val;
+    if (el.matches('select,input')) el.value = value;
+    else {
+      el.dataset.current = value;
+      const fraction = (value-el.dataset.min)/(el.dataset.max-el.dataset.min);
+      const angle = -135 + Math.max(0,Math.min(1,fraction))*270;
+      el.querySelector('.knob-pointer').style.transform = 'rotate('+angle+'deg)';
+      if (label) label.textContent = Number(value.toFixed(3));
+      const hud = document.getElementById('hud_val_'+key);
+      if (hud) hud.textContent = Math.round(value)+'%';
+    }
   }
 }
