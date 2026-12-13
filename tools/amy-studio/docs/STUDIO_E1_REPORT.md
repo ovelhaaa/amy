@@ -56,4 +56,8 @@ O smoke usou o WASM versionado, SHA-256 `78023d48bec4dd2f1b91ca8b211df896d41b569
 
 O teste arrastou o knob, desfez e refez, baixou S3P, trocou para custom e reimportou o arquivo. get_synth_commands(1) retornou iv10in6, F549.999, A15,,1355,0.354,232,0 e h0.400,0.85,0.5,3000. A primeira asserção textual para F550 falhou. A leitura numérica tolera 0,01 Hz pela conversão interna de frequência. O snapshot JS continua comparado exatamente.
 
-O workflow deploy-pages inclui os caminhos do Studio e dependências, roda Node e testa a cópia sincronizada após make deploy-web. Playwright Python 1.55.0 (Microsoft, Apache-2.0, PyPI, somente CI) instala Chromium no runner. Não adiciona dependência ao firmware ou ao frontend. O resultado do CI remoto é separado dos testes locais. Próximo passo técnico é qualificar o adaptador compartilhado na E2.
+O workflow deploy-pages inclui os caminhos do Studio e dependências, roda Node e testa a cópia sincronizada após make deploy-web. Playwright Python 1.62.0 (Microsoft, Apache-2.0, PyPI, somente testes) usa o Chrome do runner. Não adiciona dependência ao firmware ou ao frontend. O resultado do CI remoto é separado dos testes locais. Próximo passo técnico é qualificar o adaptador compartilhado na E2.
+
+## GitHub Actions
+
+[Execução 49174324644](https://github.com/ovelhaaa/amy/actions/runs/49174324644) em 34834e21 — PASS em Node, compilação WASM com Emscripten 4.0.22 e referências HTML. FAIL na instalação do Chromium pelo Playwright 1.55.0, sem suporte ao Ubuntu 26.04. Smoke e etapas Granular posteriores não executados nessa tentativa. A correção usa a versão local do Playwright e o Chrome do runner, verificando explicitamente o executável.

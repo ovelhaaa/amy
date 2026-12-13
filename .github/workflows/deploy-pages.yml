@@ -70,8 +70,9 @@ jobs:
       - name: Studio browser smoke with rebuilt WASM
         run: |
           node tests/test_html_refs.js
-          pip install playwright==1.55.0
-          python -m playwright install --with-deps chromium
+          pip install playwright==1.62.0
+          export CHROMIUM="$(command -v google-chrome)"
+          "$CHROMIUM" --version
           PORT=3145 node tools/amy-studio/server.js &
           server=$!
           trap 'kill "$server"' EXIT
