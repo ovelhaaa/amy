@@ -212,3 +212,107 @@ test('S08 pending startup times out, late completion never flushes stale notes',
   assert.deepEqual(wires,[]);
   assert.match(bridge.error,/MIDI descartado/);
 });
+
+
+// Audio interruption is intentionally fail-silent: pre-interruption notes
+// and sustain must not reappear after WebAudio resumes without a gesture.
+async function interruptionFixture() {
+  window.amyAudioBridge = bridge;
+  window.amy_module = {};
+  let tick = 0, starts = 0, rejectReset = false;
+  const context = {state:'running',sampleRate:48000};
+  window.miniaudio = {devices:[{webaudio:context}]};
+  window.navigator = {userActivation:{isActive:true}};
+  window.amy_c_api = {
+    ticks_ms:()=>++tick,
+    send_wire:w=>{wires.push(w); return !(rejectReset && w === 'S131072Z');},
+    process_single_midi_byte:b=>wires.push(b)
+  };
+  window.amy_live_start_web = async () => { starts++; };
+  state.loadFactoryPatch(0);
+  assert.equal(await bridge.startAudio(),true);
+  return {
+    context,
+    starts:()=>starts,
+    rejectReset:value=>{rejectReset=value;},
+    suspend(){ context.state='suspended'; context.onstatechange(); },
+    async resume(){
+      window.navigator.userActivation.isActive=false;
+      context.state='running';
+      context.onstatechange();
+      assert.ok(bridge.starting);
+      assert.equal(await bridge.starting,true);
+    }
+  };
+}
+
+test('S08 suspension releases held notes and sustain; automatic resume reuses output', async () => {
+  const f = await interruptionFixture();
+  try {
+    bridge.noteOn(0,60);
+    bridge.controlChange(0,64,127);
+    wires.length=0;
+    f.suspend();
+    assert.equal(bridge.isPlaying,false);
+    assert.equal(wires[0],'S131072Z');
+    assert.deepEqual(wires.slice(1,10),[176,64,0,176,123,0,176,120,0]);
+    assert.equal(wires.length,145);
+    assert.equal(bridge.noteOff(0,60),true);
+    assert.equal(bridge.sendMidi([144,60,0]),true);
+    assert.equal(bridge.controlChange(0,64,0),true);
+    assert.equal(bridge.noteOn(0,61),false);
+    assert.equal(wires.length,145);
+    assert.deepEqual(bridge.queue,[]);
+    state.setParam('filter_cutoff',550);
+    assert.equal(state.pending,true);
+    await f.resume();
+    assert.equal(bridge.isPlaying,true);
+    assert.equal(f.starts(),1);
+    assert.equal(state.pending,false);
+    assert.ok(wires.includes('i1v0F550Z'));
+    assert.equal(wires.includes(61),false);
+    wires.length=0;
+    assert.equal(bridge.noteOn(0,62),true);
+    assert.equal(bridge.noteOff(0,62),true);
+    assert.deepEqual(wires,[144,62,127,128,62,0]);
+  } finally { delete window.navigator; }
+});
+
+test('S08 Panic works during suspension, failed reset retried before replay', async () => {
+  const f = await interruptionFixture();
+  try {
+    bridge.noteOn(0,60);
+    f.rejectReset(true);
+    f.suspend();
+    assert.equal(bridge.panicPending,true);
+    assert.equal(bridge.noteOff(0,60),false);
+    assert.equal(bridge.panic(),false);
+    assert.equal(bridge.panicPending,true);
+    f.rejectReset(false);
+    await f.resume();
+    assert.equal(bridge.panicPending,false);
+    assert.equal(bridge.isPlaying,true);
+    assert.ok(wires.lastIndexOf('S131072Z') < wires.lastIndexOf('i1iv10K0Z'));
+    f.suspend();
+    wires.length=0;
+    assert.equal(bridge.panic(),true);
+    assert.equal(wires[0],'S131072Z');
+    assert.equal(wires.length,145);
+  } finally { delete window.navigator; }
+});
+
+test('S08 Note Off arriving before statechange still triggers safety reset', async () => {
+  const f = await interruptionFixture();
+  try {
+    bridge.noteOn(0,60);
+    f.context.state='suspended';
+    wires.length=0;
+    assert.equal(bridge.noteOff(0,60),true);
+    assert.equal(bridge.isPlaying,false);
+    assert.equal(wires[0],'S131072Z');
+    f.context.onstatechange();
+    assert.equal(wires.filter(w=>w==='S131072Z').length,1);
+    await f.resume();
+    assert.equal(bridge.isPlaying,true);
+  } finally { delete window.navigator; }
+});

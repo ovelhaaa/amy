@@ -64,6 +64,27 @@ with sync_playwright() as playwright:
     print("PCM peaks", idle, playing, released, second, stopped, errors)
     assert min(playing, second) > 100
     assert max(idle, released, stopped) < min(playing, second) / 10
+    # Suspend while holding a note, release during suspension, and resume
+    # without another keyboard/pointer gesture. Check actual WASM PCM.
+    page.keyboard.down("z")
+    page.wait_for_timeout(220)
+    before_suspend = peak()
+    assert before_suspend > 100
+    page.evaluate("amyAudioBridge.context.suspend()")
+    page.wait_for_function("!amyAudioBridge.isPlaying && amyAudioBridge.suspended")
+    page.keyboard.up("z")
+    page.evaluate("amyAudioBridge.context.resume()")
+    page.wait_for_function("amyAudioBridge.isPlaying && !amyAudioBridge.suspended", timeout=6000)
+    page.wait_for_timeout(1250)
+    after_resume = peak()
+    assert after_resume < before_suspend / 10
+    page.keyboard.down("x")
+    page.wait_for_timeout(220)
+    assert peak() > 100
+    page.keyboard.up("x")
+    page.wait_for_timeout(1250)
+    assert peak() < before_suspend / 10
+    print("Suspension PCM", before_suspend, after_resume, errors)
     # Exercise the actual serializer, input handler, confirmation and WASM read-back.
     page.evaluate("""() => {
         synthStateManager.setParam('filter_cutoff', 550);

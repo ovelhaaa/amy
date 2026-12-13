@@ -7,6 +7,9 @@ class AmyAudioBridge {
     this.isPlaying = false;
     this.sampleRate = null;
     this.queue = [];
+    this.context = null;
+    this.suspended = false;
+    this.panicPending = false;
     this.error = null;
     this.analyserNode = null;
     this.waveformData = new Uint8Array(512);
@@ -25,8 +28,11 @@ class AmyAudioBridge {
   }
   startAudio() {
     if (this.starting) return this.starting;
+    if (this.isPlaying && this.context && this.context.state !== 'running') this.handleContextState();
     if (this.isPlaying) return Promise.resolve(true);
-    if (window.navigator?.userActivation && !window.navigator.userActivation.isActive) {
+    // An already unlocked context may resume automatically without a new gesture.
+    const resuming = this.suspended && this.context?.state === 'running';
+    if (!resuming && window.navigator?.userActivation && !window.navigator.userActivation.isActive) {
       this.report('Clique para ativar o áudio');
       return Promise.resolve(false);
     }
@@ -77,17 +83,34 @@ class AmyAudioBridge {
     const tick = window.amy_c_api.ticks_ms();
     await poll(()=>context?.state === 'running' && window.amy_c_api.ticks_ms() !== tick);
     this.sampleRate = context.sampleRate ?? null;
+    this.context = context;
     context.onstatechange = () => {
-      if (context.state !== 'running') {
-        this.isPlaying = false;
-        this.report('Saída suspensa');
-      }
+      if (this.context === context) this.handleContextState();
     };
+    // A failed reset must be retried before replay or any queued Note On.
+    if (this.panicPending && !this.flushPanic()) throw new Error('Panic pendente');
     this.isPlaying = true;
     if (!window.synthStateManager.applyFullPatch()) throw new Error('Patch pendente');
+    this.suspended = false;
     for (const bytes of this.queue.splice(0)) this.sendMidi(bytes);
     this.report(this.droppedMidi ? 'MIDI descartado: '+this.droppedMidi : null);
     return true;
+  }
+  handleContextState() {
+    if (this.context.state !== 'running') {
+      this.isPlaying = false;
+      if (!this.suspended) {
+        this.suspended = true;
+        // Interruptions are deliberately fail-silent: do not keep held voices
+        // or sustain across an interruption. Submit the reset to AMY now,
+        // while the context is suspended, instead of waiting for a gesture.
+        this.panic();
+      }
+      this.report(this.panicPending ? 'Saída suspensa · Panic pendente' : 'Saída suspensa');
+    } else if (this.suspended && !this.starting) {
+      // Reuse the existing output and the same clock/replay checks.
+      this.startAudio();
+    }
   }
   sendWire(command) {
     if (!command || !this.isPlaying || !this.init()) {
@@ -99,11 +122,19 @@ class AmyAudioBridge {
     return true;
   }
   sendMidi(bytes) {
+    // The statechange event can arrive after the context actually suspends.
+    if (this.isPlaying && this.context && this.context.state !== 'running') this.handleContextState();
     if (!this.isPlaying) {
       if (this.starting && this.queue.length < 256) {
         this.queue.push([...bytes]);
         return true;
       }
+      // While interrupted, releases are covered by the all-notes reset.
+      // Never replay a stale Note On merely because the context resumes.
+      const type = bytes[0] & 0xf0;
+      const release = type === 0x80 || (type === 0x90 && bytes[2] === 0) ||
+        (type === 0xb0 && ((bytes[1] === 64 && bytes[2] < 64) || [120,123].includes(bytes[1])));
+      if (this.suspended && !this.starting && release && !this.panicPending) return true;
       const dropped = this.queue.length + 1;
       this.queue.length = 0;
       this.droppedMidi = (this.droppedMidi ?? 0) + dropped;
@@ -129,12 +160,35 @@ class AmyAudioBridge {
   programChange() { this.report('Program Change indisponível'); return false; }
   panic() {
     this.queue.length = 0;
-    if (!this.isPlaying) return;
-    this.sendWire('S131072Z');
-    for (let ch=0; ch<16; ch++) {
-      for (const cc of [64,123,120]) {
-        for (const b of [176 | ch,cc,0]) window.amy_c_api.process_single_midi_byte(b,1);
+    // Before the first output exists there are only queued notes to discard.
+    if (!this.context && !this.isPlaying) return true;
+    this.panicPending = true;
+    const sent = this.flushPanic();
+    if (!sent) {
+      this.isPlaying = false;
+      this.report('Panic pendente · tente retomar o áudio');
+    }
+    return sent;
+  }
+  flushPanic() {
+    // Bypass the playback gate for safety commands only. AMY's control API
+    // remains available while WebAudio is suspended.
+    try {
+      if (!this.init()) return false;
+      const api = window.amy_c_api;
+      if (api.send_wire('S131072Z') === false) return false;
+      this.onMidiLog?.({type:'WIRE',raw:'S131072Z'});
+      for (let ch=0; ch<16; ch++) {
+        for (const cc of [64,123,120]) {
+          for (const b of [176 | ch,cc,0]) {
+            if (api.process_single_midi_byte(b,1) === false) return false;
+          }
+        }
       }
+      this.panicPending = false;
+      return true;
+    } catch (err) {
+      return false;
     }
   }
   getMetrics() {
