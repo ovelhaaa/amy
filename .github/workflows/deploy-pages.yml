@@ -6,6 +6,17 @@ on:
   pull_request:
     paths:
       - .github/workflows/deploy-pages.yml
+      - tools/amy-studio/**
+      - tests/test_synth_parity.js
+      - tests/test_html_refs.js
+      - Makefile
+      - src/**
+      - amy/**
+      - scripts/gen_amy*.py
+      - sounds/gamma9001/**
+      - docs/amy.js
+      - docs/amy.wasm
+      - docs/enable-threads.js
       - labs/granular/**
       - smk-p4/components/audio_capture/**
   workflow_dispatch:
@@ -24,6 +35,13 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Studio state, ROM and bridge regressions
+        run: npm --prefix tools/amy-studio test
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -48,6 +66,17 @@ jobs:
           cp -r tools/amy-studio/js/* docs/studio/js/
           # Ensure relative script references in docs/studio/index.html
           sed 's|/docs/enable-threads.js|../enable-threads.js|g; s|/docs/amy.js|../amy.js|g' tools/amy-studio/index.html > docs/studio/index.html
+
+      - name: Studio browser smoke with rebuilt WASM
+        run: |
+          node tests/test_html_refs.js
+          pip install playwright==1.62.0
+          export CHROMIUM="$(command -v google-chrome)"
+          "$CHROMIUM" --version
+          PORT=3145 node tools/amy-studio/server.js &
+          server=$!
+          trap 'kill "$server"' EXIT
+          STUDIO_URL=http://localhost:3145/docs/studio/index.html python tools/amy-studio/test/browser.py
 
       - name: Add P4my Granular Lab
         run: |

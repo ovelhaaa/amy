@@ -21,6 +21,7 @@
   <!-- Application JS Modules -->
   <script type="text/javascript" src="js/amy-bridge.js"></script>
   <script type="text/javascript" src="js/patch-data.js"></script>
+  <script src="js/juno-rom.js"></script>
   <script type="text/javascript" src="js/synth-state.js"></script>
   <script type="text/javascript" src="js/envelope-canvas.js"></script>
   <script type="text/javascript" src="js/juno-editor.js"></script>
@@ -54,7 +55,7 @@
     <div class="brand-section">
       <div class="brand-logo">A</div>
       <div class="brand-info">
-        <h1>AMY STUDIO <span class="version-badge">v1.2.0 Pro</span></h1>
+        <h1>AMY STUDIO <span class="version-badge">AMY local experimental</span></h1>
         <p class="tagline">DSP Host & ESP32-S3 Synthesizer Workstation</p>
       </div>
     </div>
@@ -88,10 +89,10 @@
         <input type="file" id="fileRestoreS3b" accept=".s3b" style="display: none;">
       </label>
       <button id="btnExportCpp" class="btn" title="Exportar tabela de patches em código C++ para factory_patches.cpp">📄 C++ CODE</button>
-      <button id="btnExportPatch" class="btn">📤 EXPORTAR</button>
+      <button id="btnExportPatch" class="btn">📤 EXPORTAR LOCAL</button>
       <label class="btn" style="margin: 0; cursor: pointer;">
-        📥 IMPORTAR
-        <input type="file" id="fileImportPatch" accept=".amy,.s3p,.json" style="display: none;">
+        📥 IMPORTAR LOCAL
+        <input type="file" id="fileImportPatch" accept=".s3p,.json" style="display: none;">
       </label>
 
       <div class="volume-slider-group">
@@ -120,8 +121,8 @@
     </div>
 
     <div class="status-pill">
-      <span class="dot online"></span>
-      <span id="audioStatusText">DSP ENGINE: 48kHz (Bit-Exact S8.23)</span>
+      <span class="dot"></span>
+      <span id="audioStatusText">AMY local · áudio pendente</span>
     </div>
   </nav>
 
@@ -138,17 +139,13 @@
         <div class="panel-card">
           <div class="card-header">
             <span class="card-title">OSCILADOR <span class="highlight">DCO 1</span></span>
-            <select class="patch-dropdown" style="min-width: 110px; font-size: 10px;" onchange="synthStateManager.setParam('wave_type', parseInt(this.value))">
+            <select class="patch-dropdown" style="min-width: 110px; font-size: 10px;" data-param="wave_type">
               <option value="2">SAW DOWN (Juno)</option>
               <option value="1">PULSE / PWM</option>
               <option value="3">SAW UP</option>
               <option value="0">SINE</option>
               <option value="4">TRIANGLE</option>
               <option value="5">NOISE</option>
-              <option value="6">KARPLUS-STRONG</option>
-              <option value="7">PCM SAMPLE</option>
-              <option value="8">DX7 ALGO</option>
-              <option value="19">WAVETABLE</option>
             </select>
           </div>
           <div class="param-grid">
@@ -174,7 +171,8 @@
         <div class="panel-card">
           <div class="card-header">
             <span class="card-title">FILTRO <span class="highlight">VCF</span></span>
-            <select class="patch-dropdown" style="min-width: 120px; font-size: 10px;" onchange="synthStateManager.setParam('filter_type', parseInt(this.value))">
+            <select class="patch-dropdown" style="min-width: 120px; font-size: 10px;" data-param="filter_type">
+              <option value="0">OFF</option>
               <option value="1">LPF 12dB</option>
               <option value="4">LPF 24dB</option>
               <option value="7">MOOG LADDER 24dB</option>
@@ -208,7 +206,7 @@
         <div class="panel-card">
           <div class="card-header">
             <span class="card-title">ENVELOPE <span class="highlight">EG0 (AMPLITUDE)</span></span>
-            <select class="patch-dropdown" style="min-width: 90px; font-size: 9px;" onchange="synthStateManager.setParam('eg0_type', parseInt(this.value))">
+            <select class="patch-dropdown" style="min-width: 90px; font-size: 9px;" data-param="eg0_type">
               <option value="0">RC (Analog)</option>
               <option value="1">LINEAR</option>
               <option value="2">DX7</option>
@@ -224,7 +222,7 @@
         <div class="panel-card">
           <div class="card-header">
             <span class="card-title">ENVELOPE <span class="highlight">EG1 (FILTRO / MOD)</span></span>
-            <select class="patch-dropdown" style="min-width: 90px; font-size: 9px;" onchange="synthStateManager.setParam('eg1_type', parseInt(this.value))">
+            <select class="patch-dropdown" style="min-width: 90px; font-size: 9px;" data-param="eg1_type">
               <option value="0">RC (Analog)</option>
               <option value="1">LINEAR</option>
               <option value="2">DX7</option>
@@ -240,7 +238,7 @@
         <div class="panel-card" style="grid-column: 1 / -1; background: var(--bg-card);">
           <div class="card-header">
             <span class="card-title">MATRIZ DE MODULAÇÃO <span class="highlight">MOD MATRIX (6 SLOTS)</span></span>
-            <span class="param-val" style="color: var(--accent-cyan);">ROTEAMENTO BIPOLAR AMY</span>
+            <span class="param-val" style="color: var(--accent-cyan);">INDISPONÍVEL</span>
           </div>
           <div id="modMatrixContainer" style="margin-top: 6px;"></div>
         </div>
@@ -480,7 +478,7 @@
       <div class="panel-card" style="margin-bottom: 10px;">
         <div class="card-header">
           <span class="card-title">SMK-S3 <span class="highlight">HARDWARE ARPEGGIATOR</span></span>
-          <span class="param-val">SINCRONIZADO VIA SERIAL / AMY ENGINE</span>
+          <span class="param-val">EXPERIMENTAL · LOCAL</span>
         </div>
         <div style="display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-top: 8px;">
           <button id="btnToggleArp" class="btn" style="min-width: 130px;">⚡ ARPEGIADOR: OFF</button>
@@ -540,7 +538,7 @@
             <button id="btnRecordSeqView" class="btn" title="Gravação em Tempo Real no Sequenciador">⏺ REC</button>
             <button id="btnExportMidi" class="btn btn-gold" title="Exportar sequência para arquivo Standard MIDI (.mid)">📤 EXPORTAR .MID</button>
             <label class="btn" style="margin: 0; cursor: pointer;" title="Importar arquivo Standard MIDI (.mid)">
-              📥 IMPORTAR .MID
+              📥 IMPORTAR LOCAL .MID
               <input type="file" id="fileImportMidi" accept=".mid,.midi" style="display: none;">
             </label>
           </div>
@@ -675,7 +673,7 @@
     <div id="viewMacros" class="view-container">
       <div class="macro-section">
         <div class="card-header">
-          <span class="card-title">SMK-S3 <span class="highlight">8 PERFORMANCE MACROS</span></span>
+          <span class="card-title">LOCAL <span class="highlight">8 PERFORMANCE MACROS</span></span>
           <span class="param-val">CLIQUE DIREITO / ALT+CLIQUE PARA MIDI LEARN</span>
         </div>
         <div class="macro-grid">
@@ -728,7 +726,7 @@
       <div class="panel-grid">
         <div class="panel-card">
           <div class="card-header">
-            <span class="card-title">ESP32-S3 <span class="highlight">284 × 76 OLED EMULATOR</span></span>
+            <span class="card-title">DEMO <span class="highlight">284 × 76 OLED EMULATOR</span></span>
             <div style="display: flex; gap: 4px;">
               <button class="btn" onclick="amyVisualizerEngine.currentOledScreen = 'Home'">HOME</button>
               <button class="btn" onclick="amyVisualizerEngine.currentOledScreen = 'System'">SYS</button>
@@ -747,7 +745,7 @@
             <button class="btn" onclick="document.getElementById('terminalOutput').innerHTML=''">LIMPAR</button>
           </div>
           <div id="terminalOutput" class="terminal-window">
-            <div class="terminal-line info">[SISTEMA] Console pronto. Conecte o ESP32-S3 para streaming em tempo real.</div>
+            <div class="terminal-line info">[LOCAL] Transferência indisponível.</div>
           </div>
           <input type="text" id="terminalInput" placeholder="Digite comandos do firmware (ex: status, patch list, panic)..." style="background: var(--bg-darker); border: 1px solid var(--border-subtle); color: #fff; padding: 6px 10px; border-radius: 4px; font-family: 'JetBrains Mono', monospace; font-size: 11px; outline: none;">
         </div>
@@ -774,14 +772,6 @@
               </tr>
             </thead>
             <tbody id="midiEventTableBody">
-              <tr>
-                <td style="padding: 4px;">00:00:00.000</td>
-                <td>CH 1</td>
-                <td style="color: var(--accent-green);">SYSTEM READY</td>
-                <td>-</td>
-                <td>-</td>
-                <td>v0w1f440Z</td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -835,10 +825,10 @@
 
     <!-- Real-time Oscilloscope & Spectrum Visualizers -->
     <div style="display: flex; gap: 8px;">
-      <div class="visualizer-box" style="flex: 1;">
+      <div class="visualizer-box" title="Analisador indisponível" style="flex: 1;">
         <canvas id="oscilloscopeCanvas" width="130" height="90"></canvas>
       </div>
-      <div class="visualizer-box" style="flex: 1;">
+      <div class="visualizer-box" title="Analisador indisponível" style="flex: 1;">
         <canvas id="spectrumCanvas" width="130" height="90"></canvas>
       </div>
     </div>

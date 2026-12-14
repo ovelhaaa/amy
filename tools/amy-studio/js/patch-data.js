@@ -4409,7 +4409,6 @@ const DEFAULT_PATCH_TEMPLATE = {
   category: "Lead",
   author: "AMY Studio",
   voice_count: 8,
-  engine_patch: 0,
   transpose: 0,
   
   // Oscillator 0 (Main)

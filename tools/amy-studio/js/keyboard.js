@@ -100,7 +100,7 @@ class StudioKeyboardController {
   setupEventListeners() {
     window.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-      if (e.repeat) return;
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
 
       if (e.code === 'Minus' || e.code === 'BracketLeft') {
         this.octaveDown();

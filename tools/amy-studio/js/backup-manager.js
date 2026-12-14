@@ -67,65 +67,8 @@ class SpiffsBackupManager {
     return bundle;
   }
 
-  async restoreBackup(bundle, uploadToEsp32 = true) {
-    console.log(`[Backup Manager] Restoring backup from ${bundle.header.timestamp}...`);
-
-    // 1. Restore local web application state
-    if (bundle.scenes && window.sceneManager) {
-      window.sceneManager.importAllScenes(bundle.scenes);
-    }
-
-    if (bundle.profile && window.midiLearnManager) {
-      window.midiLearnManager.importMappings(bundle.profile);
-    }
-
-    // 2. Batch upload to ESP32 Flash via WebSerial if connected
-    if (uploadToEsp32 && window.esp32HardwareSync && window.esp32HardwareSync.isConnected) {
-      const sync = window.esp32HardwareSync;
-      const totalSteps = bundle.patches.length + bundle.scenes.length + 1;
-      let currentStep = 0;
-
-      sync.log("[Backup Manager] Iniciando gravação em lote na Flash SPIFFS...", "info");
-
-      // Upload Patches
-      for (let i = 0; i < bundle.patches.length; i++) {
-        const p = bundle.patches[i];
-        currentStep++;
-        const pct = Math.round((currentStep / totalSteps) * 100);
-        // Select/load patch on ESP32 first before persisting to slot i
-        const patchId = p.id !== undefined ? p.id : i;
-        sync.sendSerialCommand(`patch_select ${patchId}`);
-        await new Promise(r => setTimeout(r, 50));
-        sync.sendSerialCommand(`patch_save ${i}`);
-        await new Promise(r => setTimeout(r, 70)); // Pace serial writes
-      }
-
-      // Upload Scenes
-      for (let s = 0; s < bundle.scenes.length; s++) {
-        const sc = bundle.scenes[s];
-        currentStep++;
-        const pct = Math.round((currentStep / totalSteps) * 100);
-        if (sync.onProgressUpdate) sync.onProgressUpdate(pct);
-
-        const safeName = (sc.name || `scene_${s + 1}`).replace(/\s+/g, '_');
-        sync.sendSerialCommand(`scene_save ${safeName}`);
-        await new Promise(r => setTimeout(r, 80));
-      }
-
-      // Upload Profile
-      sync.sendSerialCommand(`profile_save smk25_custom`);
-      
-      if (sync.onProgressUpdate) {
-        sync.onProgressUpdate(100);
-        setTimeout(() => sync.onProgressUpdate(null), 2000);
-      }
-
-      sync.log("[Backup Manager] Restauração completa da Flash concluída com sucesso!", "success");
-      alert("Backup restaurado e gravado com sucesso no ESP32-S3!");
-    } else {
-      alert(`Backup carregado no navegador (${bundle.patches.length} patches, ${bundle.scenes.length} cenas)! Conecte o ESP32 se desejar gravar na Flash.`);
-    }
+  async restoreBackup() {
+    throw new Error('Restauração SPIFFS indisponível no perfil local');
   }
 }
-
 window.spiffsBackupManager = new SpiffsBackupManager();

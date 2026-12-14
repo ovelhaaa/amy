@@ -1,295 +1,249 @@
-/**
- * AMY Studio - Central Synth State & Wire Command Generator
- * Synchronized with ESP32-S3 firmware (SMK-S3) AmyAdapter & PatchManager.
- * Targets polyphonic instrument i1 (Synth 1, MIDI ch 0) instead of raw oscillator v0.
- */
+// Local AMY profile. Values on the wire use Hz, milliseconds, dB and linear gains.
+// A group is one atomic AMY parameter (notably the entire breakpoint list).
+const rom = typeof module === 'undefined' ? JUNO_ROM : require('./juno-rom');
+const junoKeys = ['filter_cutoff','filter_res','amp_attack','amp_decay','amp_sustain','amp_release',
+  'eq_low','eq_mid','eq_high','chorus_level','chorus_rate','chorus_depth'];
+const nativeBus = {
+  reverb_level:0, reverb_size:0.85, reverb_damp:0.5,
+  delay_level:0, delay_time:500, delay_feedback:0,
+  chorus_level:0, chorus_rate:0.5, chorus_depth:0.5,
+  eq_low:0, eq_mid:0, eq_high:0
+};
+const controls = {
+  wave_type:[0,5,'int'], duty:[0.05,0.95], feedback:[0,1],
+  filter_type:[0,8,'int'], filter_cutoff:[20,12000], filter_res:[0.5,16],
+  amp_attack:[0,3000], amp_decay:[0,5000], amp_sustain:[0,1], amp_release:[0,6000],
+  eg0_type:[0,3,'int'],
+  reverb_level:[0,1], reverb_size:[0.1,1], reverb_damp:[0,1],
+  chorus_level:[0,1], chorus_rate:[0.1,8], chorus_depth:[0,1],
+  delay_level:[0,1], delay_time:[10,740], delay_feedback:[0,0.9],
+  eq_low:[-15,15], eq_mid:[-15,15], eq_high:[-15,15], masterVolume:[0,2]
+};
+const routes = [
+  ['filter_cutoff',100,11900], ['filter_res',0.5,11.5], ['chorus_level',0,0.5],
+  ['duty',0.1,0.8], ['amp_attack',2,998], ['amp_release',10,2990],
+  ['reverb_level',0,0.75], ['feedback',0,0.25]
+];
+const groups = [
+  ['i1v0w','wave_type'], ['i1v0d','duty'], ['i1v0b','feedback'],
+  ['i1v0G','filter_type'], ['i1v0F','filter_cutoff'], ['i1v0R','filter_res'],
+  ['i1v0T','eg0_type'], ['i1v0A','amp_attack',1,'amp_decay','amp_sustain','amp_release',0],
+  ['h','reverb_level','reverb_size','reverb_damp'],
+  ['k','chorus_level',320,'chorus_rate','chorus_depth'],
+  ['M','delay_level','delay_time',743,'delay_feedback'],
+  ['x','eq_low','eq_mid','eq_high'], ['V','masterVolume']
+];
+function check(ok, message) {
+  if (!ok) throw new Error(message);
+}
+function record(value, allowed) {
+  check(value && Object.getPrototypeOf(value) === Object.prototype, 'Objeto inválido');
+  for (const key of Object.keys(value)) check(allowed.includes(key), 'Campo não suportado: '+key);
+}
+function number(key,value,[min,max,kind]) {
+  check(Number.isFinite(value) && value >= min && value <= max &&
+    (!kind || Number.isInteger(value)), 'Valor inválido: '+key);
+}
+function available(p,key) {
+  if (!Object.hasOwn(controls,key)) return false;
+  if (p.origin === 'custom' || Object.hasOwn(nativeBus,key) || key === 'masterVolume') return true;
+  return p.id < 128 && (junoKeys.includes(key) || key === 'filter_type' || key === 'eg0_type');
+}
+function initial(id = null) {
+  const factory = id !== null;
+  const entry = factory ? AMY_FACTORY_PATCHES[id] : DEFAULT_PATCH_TEMPLATE;
+  check(!factory || (Number.isInteger(id) && id >= 0 && id < 256 && entry.id === id &&
+    entry.basePatch === id), 'Factory indisponível');
+  return {format:'amy-studio',version:1,origin:factory?'factory':'custom',id,
+    name:entry.name,overrides:{},macros:structuredClone(DEFAULT_PATCH_TEMPLATE.macros)};
+}
+function validate(p) {
+  if (p && Object.hasOwn(p,'wireCommand')) throw new Error('wire legado não traduzível com segurança');
+  record(p,Object.keys(initial()));
+  check(p.format === 'amy-studio' && p.version === 1,'Formato ou versão incompatível');
+  check(Object.hasOwn(p,'id') && initial(p.id).origin === p.origin,'Origem inválida');
+  check(typeof p.name === 'string' && p.name.trim() && p.name.length <= 80 &&
+    !/[\x00-\x1f\x7f<>]/.test(p.name),'Nome inválido');
+  record(p.overrides,Object.keys(controls));
+  for (const [key,value] of Object.entries(p.overrides)) {
+    check(available(p,key),'Controle indisponível: '+key);
+    number(key,value,controls[key]);
+  }
+  check(Array.isArray(p.macros) && p.macros.length === 8,'Macros inválidas');
+  for (const [i,m] of p.macros.entries()) {
+    record(m,['name','val']);
+    check(m.name === DEFAULT_PATCH_TEMPLATE.macros[i].name,'Macro inválida');
+    number(m.name,m.val,[0,100]);
+  }
+  return structuredClone(p);
+}
+
+// Old flat files have no override mask. Only accept an unambiguous base and
+// changes distinguishable from the old catalogue. Never run imported wire.
+function decodePatch(input) {
+  if (input?.format !== undefined || input?.wireCommand !== undefined) return validate(input);
+  const factory = input?.basePatch !== undefined;
+  if (factory) check(Number.isInteger(input.basePatch),'basePatch inválido');
+  check(factory || input?.origin === 'custom','Legado ambíguo: informe a origem custom ou basePatch');
+  const p = initial(factory ? input.basePatch : null);
+  const defaults = {...DEFAULT_PATCH_TEMPLATE,engine_patch:0,
+    ...(factory ? AMY_FACTORY_PATCHES[p.id] : {origin:'custom'})};
+  record(input,Object.keys(defaults));
+  p.name = input.name;
+  if (Object.hasOwn(input,'macros')) p.macros = input.macros;
+  for (const [key,value] of Object.entries(input)) {
+    if (key === 'name' || key === 'macros' || defaults[key] === value) continue;
+    check(available(p,key),'Legado incompatível: '+key);
+    p.overrides[key] = value;
+  }
+  return validate(p);
+}
+function effective(p) {
+  const juno = p.origin === 'factory' && p.id < 128;
+  const base = p.origin === 'custom' ? DEFAULT_PATCH_TEMPLATE : {
+    ...nativeBus,voice_count:AMY_FACTORY_PATCHES[p.id].voice_count,
+    ...(juno ? {filter_type:4,eg0_type:0,...Object.fromEntries(junoKeys.map((k,i)=>[k,rom[p.id][i]]))} : {})
+  };
+  return {...base,masterVolume:1,...p,...p.overrides};
+}
+function wire(group,values) {
+  const [prefix,...fields] = group;
+  const args = fields.map(f => {
+    if (typeof f === 'number') return f;
+    const value = values[f];
+    return /^amp_(attack|decay|release)$/.test(f) ? Math.round(value) : value.toFixed(6).replace(/\.?0+$/, '');
+  });
+  return prefix+args.join(',')+'Z';
+}
+function commands(p,previous,changed,resetBus) {
+  const values = effective(p);
+  const factory = p.origin === 'factory';
+  const result = [];
+  if (!changed) result.push('i1iv'+values.voice_count+(factory?'K'+p.id:'in1')+'Z');
+  for (const group of groups) {
+    if (changed && !group.includes(changed)) continue;
+    const active = group.some(k => Object.hasOwn(p.overrides,k));
+    // Global buses outlive an instrument. Undo the previous edits only when
+    // K does not itself restore that group (Juno embeds x and k).
+    const bus = !group[0].startsWith('i');
+    const embedded = factory && p.id < 128 && ['x','k'].includes(group[0]);
+    const reset = bus && !embedded && (resetBus || (previous && wire(group,previous) !== wire(group,values)));
+    if (active || reset || (!factory && group[0] !== 'V')) result.push(wire(group,values));
+  }
+  return result;
+}
 
 class SynthStateManager {
   constructor() {
-    this.currentPatch = JSON.parse(JSON.stringify(DEFAULT_PATCH_TEMPLATE));
+    this.snapshot = initial();
     this.undoStack = [];
     this.redoStack = [];
     this.listeners = [];
+    this.desiredRevision = 0;
+    this.appliedRevision = null; // accepted by send_wire, no DSP read-back
+    this.applied = null;
+    this.error = null;
     this.isDirty = false;
-    this.masterVolume = 1.0;
-    this.masterLimiter = true;
-    this.activeChannel = 0;
   }
-
-  subscribe(listener) {
-    this.listeners.push(listener);
+  get currentPatch() { return effective(structuredClone(this.snapshot)); }
+  get pending() { return this.desiredRevision !== this.appliedRevision; }
+  exportPatch() { return validate(this.snapshot); }
+  supports(key) {
+    const macro = /^macro_([0-7])$/.exec(key);
+    return available(this.snapshot,macro ? routes[macro[1]][0] : key);
   }
-
-  notify(changedProp, source = 'user') {
-    this.listeners.forEach(fn => fn(this.currentPatch, changedProp, source));
+  subscribe(fn) { this.listeners.push(fn); }
+  notify(source) {
+    for (const fn of this.listeners) fn(this.currentPatch,'all',source);
   }
+  beginGesture() { this.gesture = 'start'; }
+  endGesture() { this.gesture = null; }
 
-  pushState() {
-    this.undoStack.push(JSON.stringify(this.currentPatch));
-    if (this.undoStack.length > 50) this.undoStack.shift();
-    this.redoStack = [];
-    this.isDirty = true;
-  }
-
-  undo() {
-    if (this.undoStack.length === 0) return;
-    this.redoStack.push(JSON.stringify(this.currentPatch));
-    const previous = JSON.parse(this.undoStack.pop());
-    this.currentPatch = previous;
-    this.applyFullPatch();
-    this.notify('all', 'undo');
-  }
-
-  redo() {
-    if (this.redoStack.length === 0) return;
-    this.undoStack.push(JSON.stringify(this.currentPatch));
-    const next = JSON.parse(this.redoStack.pop());
-    this.currentPatch = next;
-    this.applyFullPatch();
-    this.notify('all', 'redo');
-  }
-
-  setParam(key, value, pushHistory = true) {
-    if (pushHistory) this.pushState();
-    this.currentPatch[key] = value;
-    this.applyParamChange(key, value);
-    this.notify(key, 'user');
-  }
-
-  setMacro(macroIndex, value) {
-    if (macroIndex < 0 || macroIndex >= 8) return;
-    if (!this.currentPatch.macros) {
-      this.currentPatch.macros = JSON.parse(JSON.stringify(DEFAULT_PATCH_TEMPLATE.macros));
-    }
-    this.currentPatch.macros[macroIndex].val = value;
-    const norm = Math.max(0, Math.min(1, value / 100.0));
-
-    // Evaluate macro mappings matching smk-s3 PatchManager::applyMacroToEngine
-    switch (macroIndex) {
-      case 0: { // CHAR: Filter Cutoff (100Hz - 12000Hz)
-        const cutoff = 100.0 + norm * 11900.0;
-        this.setParam('filter_cutoff', cutoff, false);
-        break;
+  dispatch(next,changed) {
+    const bridge = window.amyAudioBridge;
+    if (!bridge?.isPlaying) return false;
+    try {
+      for (const msg of commands(next,this.applied,changed,this.resetBus)) {
+        check(bridge.sendWire(msg) !== false,'Falha de envio AMY');
       }
-      case 1: { // BRTE: Resonance (0.5 - 12.0)
-        const res = 0.5 + norm * 11.5;
-        this.setParam('filter_res', res, false);
-        break;
-      }
-      case 2: { // MOTN: Chorus Level
-        const chor = norm * 0.5;
-        this.setParam('chorus_level', chor, false);
-        break;
-      }
-      case 3: { // SHPE: Pulse Width / Duty
-        const duty = 0.1 + norm * 0.8;
-        this.setParam('duty', duty, false);
-        break;
-      }
-      case 4: { // ATK: Amp Attack (2ms - 1000ms)
-        const atk = 2.0 + norm * 998.0;
-        this.setParam('amp_attack', atk, false);
-        break;
-      }
-      case 5: { // REL: Amp Release (10ms - 3000ms)
-        const rel = 10.0 + norm * 2990.0;
-        this.setParam('amp_release', rel, false);
-        break;
-      }
-      case 6: { // SPCE: Reverb Level (0.0 - 0.75)
-        const rev = norm * 0.75;
-        this.setParam('reverb_level', rev, false);
-        break;
-      }
-      case 7: { // DRV: Safe Feedback / FM Drive (0.0 - 0.25)
-        const fb = norm * 0.25;
-        this.setParam('feedback', fb, false);
-        break;
-      }
-    }
-
-    this.notify(`macro_${macroIndex}`, 'user');
-  }
-
-  applyParamChange(key, val) {
-    let wire = "";
-
-    // Target polyphonic instrument i1 (Synth 1) so parameter changes apply to active voices
-    switch (key) {
-      case 'wave_type':
-        wire = `i1w${val}Z`;
-        break;
-      case 'filter_type':
-        wire = `i1G${val}Z`;
-        break;
-      case 'filter_cutoff':
-        wire = `i1F${val.toFixed(2)}Z`;
-        break;
-      case 'filter_res':
-        wire = `i1R${val.toFixed(2)}Z`;
-        break;
-      case 'duty':
-        wire = `i1d${val.toFixed(3)}Z`;
-        break;
-      case 'feedback':
-        wire = `i1b${val.toFixed(3)}Z`;
-        break;
-      case 'amp_attack':
-      case 'amp_decay':
-      case 'amp_sustain':
-      case 'amp_release': {
-        const a = Math.round(this.currentPatch.amp_attack);
-        const d = Math.round(this.currentPatch.amp_decay);
-        const s = this.currentPatch.amp_sustain.toFixed(3);
-        const r = Math.round(this.currentPatch.amp_release);
-        wire = `i1A${a},1,${d},${s},${r},0Z`;
-        break;
-      }
-      case 'eg0_type':
-        wire = `i1T${val}Z`;
-        break;
-      case 'eg1_type':
-        wire = `i1X${val}Z`;
-        break;
-      case 'reverb_level':
-      case 'reverb_size':
-      case 'reverb_damp': {
-        const rL = (this.currentPatch.reverb_level || 0).toFixed(2);
-        const rS = (this.currentPatch.reverb_size || 0.6).toFixed(2);
-        const rD = (this.currentPatch.reverb_damp || 0.4).toFixed(2);
-        wire = `h${rL},${rS},${rD}Z`;
-        break;
-      }
-      case 'chorus_level':
-      case 'chorus_rate':
-      case 'chorus_depth': {
-        const cL = (this.currentPatch.chorus_level || 0).toFixed(2);
-        const cR = (this.currentPatch.chorus_rate || 0.5).toFixed(2);
-        const cD = (this.currentPatch.chorus_depth || 0.5).toFixed(2);
-        wire = `k${cL},320,${cR},${cD}Z`;
-        break;
-      }
-      case 'delay_level':
-      case 'delay_time':
-      case 'delay_feedback': {
-        const dL = (this.currentPatch.delay_level || 0).toFixed(2);
-        const dT = (this.currentPatch.delay_time || 350.0).toFixed(1);
-        const dF = (this.currentPatch.delay_feedback || 0.3).toFixed(2);
-        wire = `M${dL},${dT},743,${dF}Z`;
-        break;
-      }
-      case 'eq_low':
-      case 'eq_mid':
-      case 'eq_high': {
-        const eqL = (this.currentPatch.eq_low || 0).toFixed(1);
-        const eqM = (this.currentPatch.eq_mid || 0).toFixed(1);
-        const eqH = (this.currentPatch.eq_high || 0).toFixed(1);
-        wire = `x${eqL},${eqM},${eqH}Z`;
-        break;
-      }
-
-      // FM DX7 Operators: Ratio is 'I', Amplitude is 'a'
-      case 'fm_op1_ratio': wire = `v7I${val.toFixed(3)}Z`; break;
-      case 'fm_op1_amp':   wire = `v7a${val.toFixed(3)}Z`; break;
-      case 'fm_op2_ratio': wire = `v6I${val.toFixed(3)}Z`; break;
-      case 'fm_op2_amp':   wire = `v6a${val.toFixed(3)}Z`; break;
-      case 'fm_op3_ratio': wire = `v5I${val.toFixed(3)}Z`; break;
-      case 'fm_op3_amp':   wire = `v5a${val.toFixed(3)}Z`; break;
-      case 'fm_op4_ratio': wire = `v4I${val.toFixed(3)}Z`; break;
-      case 'fm_op4_amp':   wire = `v4a${val.toFixed(3)}Z`; break;
-      case 'fm_op5_ratio': wire = `v3I${val.toFixed(3)}Z`; break;
-      case 'fm_op5_amp':   wire = `v3a${val.toFixed(3)}Z`; break;
-      case 'fm_op6_ratio': wire = `v2I${val.toFixed(3)}Z`; break;
-      case 'fm_op6_amp':   wire = `v2a${val.toFixed(3)}Z`; break;
-      case 'fm_op6_fb':    wire = `i1b${val.toFixed(3)}Z`; break;
-    }
-
-    if (wire.length > 0) {
-      if (window.amyAudioBridge) window.amyAudioBridge.sendWire(wire);
-      if (window.esp32HardwareSync) window.esp32HardwareSync.sendWireIfConnected(wire);
+      this.resetBus = false;
+      this.applied = effective(next);
+      this.error = null;
+      return true;
+    } catch (err) {
+      this.error = err.message;
+      this.appliedRevision = null;
+      // A partial send can have changed any global bus. Force a full replay.
+      this.resetBus = true;
+      this.notify('error');
+      throw err;
     }
   }
-
   applyFullPatch() {
-    const p = this.currentPatch;
-    const voices = p.voice_count || 8;
-    console.log(`[Synth State] Applying complete patch: #${p.id} "${p.name}" (Synth 1, ${voices} voices)`);
-
-    // 1. If it has a factory preset ID (Juno 0..127, DX7 128..255, PCM 256+)
-    if (p.basePatch !== undefined || p.engine_patch !== undefined) {
-      const basePatch = p.basePatch !== undefined ? p.basePatch : p.engine_patch;
-      // Load onto Synth 1 with specified voice polyphony
-      const wire = `i1iv${voices}K${basePatch}Z`;
-      if (window.amyAudioBridge) window.amyAudioBridge.sendWire(wire);
-
-      // Apply initial clean effects
-      const rL = (p.reverb_level !== undefined ? p.reverb_level : 0.25).toFixed(2);
-      const cL = (p.chorus_level !== undefined ? p.chorus_level : 0.0).toFixed(2);
-      const dL = (p.delay_level !== undefined ? p.delay_level : 0.0).toFixed(2);
-      const fxWire = `h${rL},0.6,0.4Zk${cL},320,0.5,0.5ZM${dL},350.0,743,0.3Z`;
-      if (window.amyAudioBridge) window.amyAudioBridge.sendWire(fxWire);
-
-      // If connected to ESP32-S3 DevKitC, sync active patch on hardware
-      if (window.esp32HardwareSync && window.esp32HardwareSync.isConnected) {
-        window.esp32HardwareSync.sendSerialCommand(`patch_select ${p.id}`);
-      }
-      return;
-    }
-
-    // 2. If it has a pre-baked wireCommand (e.g. DX7 SysEx Imports)
-    if (p.wireCommand !== undefined) {
-      if (window.amyAudioBridge) window.amyAudioBridge.sendWire(p.wireCommand);
-      if (window.esp32HardwareSync) window.esp32HardwareSync.sendWireIfConnected(p.wireCommand);
-      return;
-    }
-
-    // 3. Otherwise apply custom synthesis structure to Synth 1
-    const a = Math.round(p.amp_attack || 10);
-    const d = Math.round(p.amp_decay || 200);
-    const s = (p.amp_sustain !== undefined ? p.amp_sustain : 0.7).toFixed(3);
-    const r = Math.round(p.amp_release || 300);
-
-    const rL = (p.reverb_level || 0).toFixed(2);
-    const rS = (p.reverb_size || 0.6).toFixed(2);
-    const rD = (p.reverb_damp || 0.4).toFixed(2);
-    const cL = (p.chorus_level || 0).toFixed(2);
-    const cR = (p.chorus_rate || 0.5).toFixed(2);
-    const cD = (p.chorus_depth || 0.5).toFixed(2);
-    const dL = (p.delay_level || 0).toFixed(2);
-    const dT = (p.delay_time || 350.0).toFixed(1);
-    const dF = (p.delay_feedback || 0.3).toFixed(2);
-    const eqL = (p.eq_low || 0).toFixed(1);
-    const eqM = (p.eq_mid || 0).toFixed(1);
-    const eqH = (p.eq_high || 0).toFixed(1);
-
-    const fullWire = `i1iv${voices}w${p.wave_type || 2}d${(p.duty || 0.5).toFixed(3)}b${(p.feedback || 0).toFixed(3)}G${p.filter_type || 1}F${(p.filter_cutoff || 2500).toFixed(2)}R${(p.filter_res || 1.2).toFixed(2)}A${a},1,${d},${s},${r},0T${p.eg0_type || 0}X${p.eg1_type || 0}Zh${rL},${rS},${rD}Zk${cL},320,${cR},${cD}ZM${dL},${dT},743,${dF}Zx${eqL},${eqM},${eqH}Z`;
-
-    if (window.amyAudioBridge) window.amyAudioBridge.sendWire(fullWire);
-    if (window.esp32HardwareSync) window.esp32HardwareSync.sendWireIfConnected(fullWire);
+    const sent = this.dispatch(this.snapshot);
+    this.appliedRevision = sent ? this.desiredRevision : null;
+    this.notify('replay');
+    return sent;
   }
-
-  loadFactoryPatch(presetId) {
-    const found = AMY_FACTORY_PATCHES.find(p => p.id === presetId);
-    if (found) {
-      this.pushState();
-
-      const currentMacros = this.currentPatch.macros;
-      const base = JSON.parse(JSON.stringify(DEFAULT_PATCH_TEMPLATE));
-      Object.assign(base, found);
-
-      if (!found.macros && currentMacros) {
-        base.macros = JSON.parse(JSON.stringify(currentMacros));
+  commit(candidate,source,changed) {
+    const next = validate(candidate);
+    let sent;
+    try {
+      sent = this.dispatch(next,this.pending ? null : changed);
+    } catch (error) {
+      // No transaction/ACK exists on the wire. Keep the old logical patch
+      // and attempt one compensating restore after a partial import.
+      if (source === 'import') {
+        try {
+          this.applyFullPatch();
+          this.error = error.message;
+        } catch (restoreError) {
+          this.error = error.message + ' · restauração pendente: ' + restoreError.message;
+        }
+        this.notify('error');
       }
-
-      this.currentPatch = base;
-      this.applyFullPatch();
-      this.notify('all', 'preset');
+      throw error;
     }
+    if (!changed) this.endGesture();
+    if (source === 'undo') {
+      this.undoStack.pop();
+      this.redoStack.push(this.snapshot);
+    } else {
+      if (this.gesture !== 'moving') this.undoStack.push(this.snapshot);
+      if (this.undoStack.length > 50) this.undoStack.shift();
+      if (source === 'redo') this.redoStack.pop();
+      else this.redoStack.length = 0;
+    }
+    if (this.gesture) this.gesture = 'moving';
+    this.snapshot = next;
+    this.desiredRevision++;
+    if (sent) this.appliedRevision = this.desiredRevision;
+    this.isDirty = true;
+    this.notify(source);
   }
+  undo() { if (this.undoStack.length) this.commit(this.undoStack.at(-1),'undo'); }
+  redo() { if (this.redoStack.length) this.commit(this.redoStack.at(-1),'redo'); }
+  setParam(key,value) {
+    check(this.supports(key) && Object.hasOwn(controls,key),'Controle indisponível: '+key);
+    const next = this.exportPatch();
+    next.overrides[key] = value;
+    this.commit(next,'user',key);
+  }
+  setMacro(i,value) {
+    number('macro',i,[0,7,'int']);
+    number('macro',value,[0,100]);
+    const [key,offset,scale] = routes[i];
+    const next = this.exportPatch();
+    next.macros[i].val = value;
+    next.overrides[key] = offset + scale * (value/100);
+    this.commit(next,'macro',key);
+  }
+  loadFactoryPatch(id) {
+    check(Number.isInteger(id),'ID inválido');
+    this.commit(initial(id),'preset');
+  }
+  loadCustom() { this.commit(initial(),'custom'); }
+  importPatch(input) { this.commit(decodePatch(input),'import'); }
 }
-
 window.synthStateManager = new SynthStateManager();
-
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SynthStateManager };
-}
+if (typeof module !== 'undefined') module.exports = {SynthStateManager,decodePatch,validate,controls,groups,available,routes};
