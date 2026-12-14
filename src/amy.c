@@ -93,7 +93,8 @@ void amy_profiles_print() {}
 
 // Set up the mutex for accessing the queue during rendering (for multicore)
 
-#ifdef __EMSCRIPTEN__
+// The offline WASM owner never shares an AMY queue with another thread.
+#if defined(__EMSCRIPTEN__) && !defined(AMY_WASM_OFFLINE)
 #include <emscripten/threading.h>
 #include <emscripten/wasm_worker.h>
 emscripten_lock_t amy_queue_lock = EMSCRIPTEN_LOCK_T_STATIC_INITIALIZER;
@@ -117,7 +118,7 @@ void amy_release_lock() {
 void amy_init_lock() {
     InitializeCriticalSection(&amy_queue_lock);
 }
-#elif defined _POSIX_THREADS
+#elif defined(_POSIX_THREADS) && !defined(__EMSCRIPTEN__)
 pthread_mutex_t amy_queue_lock;
 void amy_grab_lock() {
     pthread_mutex_lock(&amy_queue_lock);

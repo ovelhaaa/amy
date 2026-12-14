@@ -141,7 +141,7 @@ void update_external_cv_in(void) {
         cv_inputs[0] = amy_global.config.amy_external_coef_hook(0);
         cv_inputs[1] = amy_global.config.amy_external_coef_hook(1);
     } else {
-        #ifdef __EMSCRIPTEN__
+        #if defined(__EMSCRIPTEN__) && !defined(AMY_WASM_OFFLINE)
         cv_inputs[0] = amy_web_cv_1;
         cv_inputs[1] = amy_web_cv_2;
         #else

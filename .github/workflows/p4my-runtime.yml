@@ -1,0 +1,46 @@
+name: P4my Portable Runtime
+
+on:
+  pull_request:
+    paths:
+      - 'labs/p4my-runtime/**'
+      - 'smk-p4/components/amy_runtime/**'
+      - 'smk-p4/tests/**'
+      - 'smk-p4/main/user_preset*'
+      - 'src/**'
+      - '.github/workflows/p4my-runtime.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  qualification:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 4.0.22
+      - name: Native runtime and firmware regressions
+        run: |
+          python3 smk-p4/tests/generate_factory_library.py --check
+          cmake -S labs/p4my-runtime -B build/e2/native -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/e2/native -j 2
+          ctest --test-dir build/e2/native --output-on-failure
+      - name: WASM runtime and cross-target qualification
+        run: |
+          emcmake cmake -S labs/p4my-runtime -B build/e2/wasm -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/e2/wasm -j 2
+          python3 labs/p4my-runtime/qualify.py build/e2/native/p4my_runner build/e2/wasm/p4my_runner.js build/e2/evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p4my-runtime-qualification
+          path: |
+            build/e2/evidence
+            build/e2/native/compile_commands.json
+            build/e2/wasm/compile_commands.json
