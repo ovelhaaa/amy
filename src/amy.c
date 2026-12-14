@@ -91,9 +91,9 @@ void amy_profiles_print() {}
 #include "clipping_lookup_table.h"
 
 
-// Set up the mutex for accessing the queue during rendering (for multicore)
+// Set up the queue mutex. The offline Wasm build has a single owner and no workers.
 
-#ifdef __EMSCRIPTEN__
+#if defined(__EMSCRIPTEN__) && !defined(AMY_OFFLINE_WASM)
 #include <emscripten/threading.h>
 #include <emscripten/wasm_worker.h>
 emscripten_lock_t amy_queue_lock = EMSCRIPTEN_LOCK_T_STATIC_INITIALIZER;
@@ -117,7 +117,7 @@ void amy_release_lock() {
 void amy_init_lock() {
     InitializeCriticalSection(&amy_queue_lock);
 }
-#elif defined _POSIX_THREADS
+#elif defined(_POSIX_THREADS) && !defined(__EMSCRIPTEN__)
 pthread_mutex_t amy_queue_lock;
 void amy_grab_lock() {
     pthread_mutex_lock(&amy_queue_lock);
@@ -1851,7 +1851,7 @@ float amp_combine_controls(float *controls, float *coefs) {
 }
 
 // apply an mod & bp, if any, to the osc
-#ifdef __EMSCRIPTEN__
+#if defined(__EMSCRIPTEN__) && !defined(AMY_OFFLINE_WASM)
 #include "emscripten/webaudio.h"
 #endif
 AMY_IRAM_ATTR void hold_and_modify(uint16_t osc) {
@@ -2142,7 +2142,7 @@ AMY_IRAM_ATTR void amy_render(uint16_t start, uint16_t end, uint8_t core) {
             if(amy_global.config.amy_external_render_hook != NULL) {
                 handled = amy_global.config.amy_external_render_hook(osc, per_osc_fb[core][bus], AMY_BLOCK_SIZE);
             } else {
-                #ifdef __EMSCRIPTEN__
+                #if defined(__EMSCRIPTEN__) && !defined(AMY_OFFLINE_WASM)
                 // Web version of the render hook: a JS function (in the same
                 // audio worklet as this module) may replace this osc's buffer,
                 // e.g. with a runtime-compiled user oscillator. Returns 1 if
@@ -2237,7 +2237,7 @@ void amy_execute_deltas() {
 // called by the audio render loop to alert JS (and then python) that a block has been rendered
 void amy_block_processed(void) {
 
-#ifdef __EMSCRIPTEN__
+#if defined(__EMSCRIPTEN__) && !defined(AMY_OFFLINE_WASM)
     EM_ASM({
         if(typeof amy_block_processed_js_hook === 'function') {
             amy_block_processed_js_hook();
@@ -2252,7 +2252,7 @@ void amy_block_processed(void) {
 
 AMY_IRAM_ATTR int16_t * amy_fill_buffer() {
     AMY_PROFILE_START(AMY_FILL_BUFFER)
-    #ifdef __EMSCRIPTEN__
+    #if defined(__EMSCRIPTEN__) && !defined(AMY_OFFLINE_WASM)
     // post a message to the main thread of the audioworklet (amy main, in this case) that a block has been finished
     //emscripten_audio_worklet_post_function_v(0, amy_block_processed);
     #else
@@ -2314,7 +2314,7 @@ AMY_IRAM_ATTR int16_t * amy_fill_buffer() {
         if(amy_global.config.amy_external_bus_postprocess_hook != NULL) {
             amy_global.config.amy_external_bus_postprocess_hook(bus, fbl[0][bus], AMY_BLOCK_SIZE);
         }
-        #ifdef __EMSCRIPTEN__
+        #if defined(__EMSCRIPTEN__) && !defined(AMY_OFFLINE_WASM)
         // Web version of the bus postprocess hook (see the hooks table in
         // docs/api.md): a JS function may process the bus buffer in place
         // (buf is nchans sequential channel blocks of len samples). Runs on
