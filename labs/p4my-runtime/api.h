@@ -1,0 +1,54 @@
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum {
+    P4MY_OK, P4MY_STATE, P4MY_ARGUMENT, P4MY_UNAVAILABLE, P4MY_ENGINE, P4MY_CAPACITY, P4MY_RECORD
+};
+typedef uint32_t P4myStatus;
+
+enum {
+    P4MY_RATE, P4MY_FRAMES, P4MY_CHANNELS, P4MY_VOICES, P4MY_OSCS_PER_VOICE,
+    P4MY_PATCH_COUNT, P4MY_ROM_COMPAT, P4MY_PARAM_COUNT, P4MY_V2_BYTES
+};
+typedef uint32_t P4myProfile;
+
+enum {
+    P4MY_ID, P4MY_FAMILY, P4MY_PATCH_STATE, P4MY_ACTIVE, P4MY_SUSTAIN,
+    P4MY_EDIT_REVISION, P4MY_FX_REVISION, P4MY_CLIPPED, P4MY_OOM
+};
+typedef uint32_t P4myState;
+
+enum { P4MY_ON, P4MY_OFF, P4MY_PEDAL, P4MY_BEND, P4MY_PANIC };
+typedef uint32_t P4myEvent;
+enum { P4MY_CUTOFF = 0, P4MY_OP_LEVEL_1 = 5, P4MY_OP_RATIO_1 = 11 };
+typedef uint32_t P4myParam;
+
+P4myStatus p4my_begin(void);
+P4myStatus p4my_end(void);
+uint32_t p4my_profile(P4myProfile key);
+int32_t p4my_patch_id(uint32_t index);
+int32_t p4my_patch_family(uint32_t id);
+int32_t p4my_patch_editable(uint32_t id, uint32_t parameter);
+int32_t p4my_state(P4myState key);
+P4myStatus p4my_load(uint32_t id);
+P4myStatus p4my_event(P4myEvent kind, int32_t channel, int32_t note, int32_t value);
+P4myStatus p4my_override(P4myParam parameter, float value);
+P4myStatus p4my_effective(P4myParam parameter, float* value);
+P4myStatus p4my_echo(float time_ms, float feedback, float mix);
+P4myStatus p4my_render(int16_t* pcm, size_t samples);
+
+// Copy a NUL-terminated JSON build identity into caller memory.
+P4myStatus p4my_build_info(char* json, size_t bytes);
+// V2 proof of concept. Generate a known record and verify the caller's bytes
+// using P4my's codecs. The returned bytes are an existing firmware record.
+P4myStatus p4my_encode_probe(uint32_t family, uint8_t* record, size_t size);
+P4myStatus p4my_decode_probe(uint32_t family, const uint8_t* record, size_t size);
+
+#ifdef __cplusplus
+}
+#endif

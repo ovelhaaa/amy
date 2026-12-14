@@ -1,0 +1,46 @@
+name: P4my runtime qualification
+
+on:
+  pull_request:
+    paths:
+      - 'labs/p4my-runtime/**'
+      - 'src/**'
+      - 'smk-p4/components/amy_runtime/**'
+      - 'smk-p4/main/**'
+      - 'smk-p4/tests/**'
+      - 'smk-p4/sdkconfig.defaults*'
+      - 'shared/smk_protocol/**'
+      - '.github/workflows/p4my-runtime.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: '4.0.22'
+      - name: Build and test the Native runtime
+        run: |
+          python3 smk-p4/tests/generate_factory_library.py --check
+          cmake -S labs/p4my-runtime -B build/p4my-native -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/p4my-native --parallel
+          ctest --test-dir build/p4my-native --output-on-failure
+      - name: Build and compare real WASM
+        run: |
+          emcmake cmake -S labs/p4my-runtime -B build/p4my-wasm -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/p4my-wasm --parallel
+          node labs/p4my-runtime/qualify.mjs build/p4my-native/p4my_offline build/p4my-wasm/p4my_offline.js build/p4my-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p4my-runtime-qualification
+          path: build/p4my-results/
+          if-no-files-found: ignore
