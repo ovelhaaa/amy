@@ -101,16 +101,19 @@ def manifest(inventory, builds):
     for path in sorted(files):
         digest.update(str(path.relative_to(REPO)).encode() + b"\0")
         digest.update(hashlib.sha256(path.read_bytes()).digest())
+    toolchains = {name: (path.parent / "toolchain.txt").read_text().splitlines()
+                  for name, path in builds.items()}
     return {
         "revision": commit, "sourceSha256": digest.hexdigest(), "romSha256": rom,
         "profile": dict(zip(keys, profile)), "fxDefaults": dict(zip(settings, fx)), **inventory,
         "runtime": {**runtime, "clock": "integer milliseconds from rendered frames"},
         "builds": {
             name: {
-                "compiler": (path.parent / "toolchain.txt").read_text().splitlines()[:2],
-                "definitions": (path.parent / "toolchain.txt").read_text().splitlines()[2].split(";"),
-                "dspOptions": (path.parent / "toolchain.txt").read_text().splitlines()[3].split(";"),
-                "wasmLinkOptions": (path.parent / "toolchain.txt").read_text().splitlines()[4].split(";")
+                "compiler": toolchains[name][:2],
+                "compilerDriver": toolchains[name][5],
+                "definitions": toolchains[name][2].split(";"),
+                "dspOptions": toolchains[name][3].split(";"),
+                "wasmLinkOptions": toolchains[name][4].split(";")
                                    if name == "wasm" else [],
                 "binarySha256": hashlib.sha256((path.with_suffix(".wasm") if name == "wasm"
                                                else path).read_bytes()).hexdigest(),

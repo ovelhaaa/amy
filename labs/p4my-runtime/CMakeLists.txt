@@ -3,8 +3,9 @@ project(p4my_runtime_lab LANGUAGES C CXX)
 
 set(REPO "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 set(RUNTIME "${REPO}/smk-p4/components/amy_runtime")
-set(AMY_SRC_DIR "${REPO}/src")
-include("${RUNTIME}/amy_core.cmake")
+set(P4MY_AMY_CORE_ONLY ON)
+include("${RUNTIME}/CMakeLists.txt")
+unset(P4MY_AMY_CORE_ONLY)
 
 add_library(p4my_core STATIC "${RUNTIME}/amy_runtime.cpp" ${p4my_amy_sources})
 target_include_directories(p4my_core PUBLIC "${RUNTIME}" "${AMY_SRC_DIR}")
@@ -29,10 +30,12 @@ if(EMSCRIPTEN)
 endif()
 
 # Record the effective, ordered compiler commands alongside the runtime inventory.
+execute_process(COMMAND "${CMAKE_C_COMPILER}" --version OUTPUT_VARIABLE compiler_banner)
+string(REGEX MATCH "^[^\n]*" compiler_banner "${compiler_banner}")
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set_target_properties(p4my_core p4my_runner PROPERTIES EXPORT_COMPILE_COMMANDS ON)
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/toolchain.txt"
-    CONTENT "${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER_VERSION}\n${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\n${PROFILE_DEFINITIONS}\n${DSP_OPTIONS}\n${WASM_OPTIONS}\n")
+    CONTENT "${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER_VERSION}\n${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\n${PROFILE_DEFINITIONS}\n${DSP_OPTIONS}\n${WASM_OPTIONS}\n${compiler_banner}\n")
 
 if(NOT EMSCRIPTEN)
     include(CTest)
