@@ -43,9 +43,19 @@ A UI apresenta patch solicitado/aplicado, estado pendente ou rejeitado, família
 
 A comparação no Chromium usa o WASM real e o `process()` do Worklet de produção em `OfflineAudioContext`. O harness substitui o emissor de pacotes nesse teste para puxar com relógio offline. A estabilidade abaixo é uma execução independente em AudioContext ao vivo com Worker, Worklet e as duas filas reais. Os cenários de cutoff, ratio e echo exercitam os mesmos deltas de áudio da E2.1. Os limites Native/WASM originais foram mantidos.
 
-A primeira amostra de estabilidade mediu 305,13 s no relógio do áudio, 787 ciclos com sinal estéreo sob acorde de oito notas, alternância Juno/FM, edição e delay. Registrou zero underruns, overruns, clipping e OOM, com memória linear de 32 MiB. O render no Worker mediu 0,105 ms de média, P95 de 0,25 ms, P99 de 0,35 ms e máximo de 13,10 ms. A materialização máxima observada foi de 2,80 ms. Os percentis são limites superiores dos buckets de 0,05 ms até 10 ms. O pior render excedeu 2,667 ms e 5,333 ms, e o FIFO manteve a alimentação durante esse pico. O harness registrou requisições de favicon ausente nessa primeira execução. O reteste com favicon embutido usa o gate de zero underruns e valida o console.
+O reteste ao vivo passou em 305,17 s de relógio do áudio. Os 790 ciclos de acordes de oito notas apresentaram sinal estéreo. Houve 50 trocas de patch solicitadas durante o ensaio, edições simultâneas com delay e pitch bend e 4.325 descartes contabilizados nas rajadas de comandos de teste. A memória linear permaneceu em 32 MiB. Underruns, frames ausentes, overruns, clipping e OOM ficaram em zero.
 
-O máximo teórico do FIFO é 42,67 ms. O backend do Chromium informou `baseLatency` de 10,67 ms na primeira amostra. São componentes estimados do caminho, sem MIDI USB, saída física ou captura de loopback. O custo medido do Worker equivaleu a aproximadamente 2% da duração de um bloco. O orçamento do callback do Worklet é separado. A instrumentação não mede a duração do callback ou deadlines do driver de áudio.
+| Worker | Primeira amostra | Reteste aprovado |
+| --- | ---: | ---: |
+| Render médio | 0,105 ms | 0,098 ms |
+| Render P95 | 0,25 ms | 0,25 ms |
+| Render P99 | 0,35 ms | 0,35 ms |
+| Render máximo | 13,10 ms | 1,10 ms |
+| Materialização máxima | 2,80 ms | 2,20 ms |
+
+Os percentis são limites superiores dos buckets de 0,05 ms até 10 ms. Na primeira amostra, o FIFO manteve a alimentação mesmo com um render acima dos orçamentos de 2,667 ms por quantum e 5,333 ms por bloco. Essa amostra registrou requisições de favicon ausente no harness. O reteste com favicon embutido passou com console limpo.
+
+O máximo teórico do FIFO é 42,67 ms. O backend do Chromium informou `baseLatency` de 10,67 ms no reteste. São componentes estimados do caminho, sem MIDI USB, saída física ou captura de loopback. O custo medido do Worker equivaleu a aproximadamente 2% da duração de um bloco. O orçamento do callback do Worklet é separado. A instrumentação não mede a duração do callback ou deadlines do driver de áudio.
 
 ## Proveniência e publicação
 
@@ -59,8 +69,9 @@ O workflow Pages monta `/amy/p4my-runtime/` no artefato, roda o smoke com os arq
 | --- | --- |
 | PASS | `cmake --build build/native --parallel 8` e `ctest --test-dir build/native --output-on-failure`, quatro testes P4/NVS. `python smk-p4/tests/generate_factory_library.py --check` validou o catálogo. |
 | PASS | `cmake --build build/wasm --parallel 8` com Emscripten, e `node labs/p4my-runtime/qualify.mjs build/native/p4my_offline.exe build/wasm/p4my_offline.js build/results`. |
-| PASS | `node --test labs/p4my-runtime/test/transport.test.mjs`, quatro casos de PCM, falha do Worklet, prioridade e ownership. |
+| PASS | `node --test labs/p4my-runtime/test/transport.test.mjs`, quatro casos de PCM, falha do Worklet, prioridade e ownership. `node labs/p4my-runtime/test/qualifier.mjs build/native/p4my_offline.exe build/wasm/p4my_offline.js build/qualifier-check` interrompeu uma execução após uma aprovação anterior e confirmou que ela permaneceu como execução atual inconclusiva. A revisão do manifesto foi conferida após rebuild incremental. |
 | PASS | `node labs/p4my-runtime/stage.mjs build/wasm/p4my_browser.wasm build/smoke/amy/p4my-runtime` e `python labs/p4my-runtime/browser_test.py build/smoke --reference <diretório da execução Native/WASM>`. |
+| PASS | `python labs/p4my-runtime/browser_test.py build/site --soak 305 --soak-only --report build/soak-final.json`. Medição em AudioContext ao vivo, com os resultados acima. |
 | PASS | `npm --prefix tools/amy-studio test`, `node tests/test_html_refs.js`, `make deploy-web TARGET= PYTHON=python` via Git Bash e `python tools/amy-studio/test/browser.py` com a cópia montada como no Pages. O ROM JS local foi regenerado em LF para a comparação do Studio no Windows, sem alteração de conteúdo versionado. |
 | PASS | Granular Native CTest 1/1, `python labs/granular/build_web.py build/granular-web`, `node labs/granular/worklet_test.mjs build/granular-web/grain.wasm` e `node labs/granular/equivalence.mjs build/granular/grain_native.exe build/granular-web/grain.wasm build/granular-equivalence.json`. Vinte cenários com erro máximo 0,001274. |
 | PASS | `pio run -d smk-p4 -e guition-editor-8` e `python smk-p4/tests/check_blueprint_build.py --voices 8 --sound-library --unified-engine --harmony --full-factory --sound-editor --environment guition-editor-8`. ESP-IDF 5.5.2, RAM estática 75.088 bytes e Flash 1.581.640 bytes reportados pelo build. |
