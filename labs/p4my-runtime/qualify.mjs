@@ -1,13 +1,38 @@
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
-import {createHash} from "node:crypto";
-import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {createHash, randomUUID} from "node:crypto";
+import {mkdirSync, readFileSync, renameSync, writeFileSync} from "node:fs";
 import {join, resolve} from "node:path";
 
 const [nativeExe, wasmJs, outputArg] = process.argv.slice(2);
 assert(nativeExe && wasmJs && outputArg, "node qualify.mjs NATIVE WASM.js OUTPUT_DIR");
-const out = resolve(outputArg);
+const root = resolve(outputArg);
+const run = {id: randomUUID(), startedAt: new Date().toISOString(), status: "running"};
+const out = join(root, "runs", run.id);
 mkdirSync(out, {recursive: true});
+function atomicJson(path, value) {
+    const temp = path + "." + run.id + ".tmp";
+    writeFileSync(temp, JSON.stringify(value, null, 2) + "\n");
+    renameSync(temp, path);
+}
+function publish(status) {
+    run.status = status;
+    if (status !== "running") run.finishedAt = new Date().toISOString();
+    atomicJson(join(out, "run.json"), run);
+}
+publish("running");
+// Only the start of an execution can update this pointer. An earlier job
+// finishing after a concurrent run started cannot replace the current run.
+atomicJson(join(root, "current.json"), {id: run.id, manifest: `runs/${run.id}/run.json`});
+const oldReport = join(root, "equivalence.json");
+try {
+    renameSync(oldReport, join(out, "previous-legacy-equivalence.json"));
+} catch (error) {
+    if (error.code !== "ENOENT") throw error;
+}
+process.on("exit", () => {
+    if (run.status === "running") publish("failed");
+});
 const fixtures = JSON.parse(readFileSync(new URL("./fixtures.json", import.meta.url)));
 const native = [resolve(nativeExe)];
 const wasm = [process.execPath, resolve(wasmJs)];
@@ -38,7 +63,7 @@ const manifests = [native, wasm].map((target, i) => {
     return manifest;
 });
 const [a, b] = manifests;
-for (const field of ["revision", "romSha256", "profile", "definitions", "options", "amyConfig", "patches"])
+for (const field of ["revision", "sourceSha256", "romSha256", "profile", "definitions", "options", "amyConfig", "patches"])
     assert.deepEqual(a[field], b[field], field);
 const {sampleRateHz, blockFrames, channels, voices, oscillatorsPerVoice, patchCount, romCompatibility} = a.profile;
 assert.deepEqual([sampleRateHz, blockFrames, channels, voices, oscillatorsPerVoice], [48000, 256, 2, 8, 8]);
@@ -100,7 +125,7 @@ function render(target, fixture, label) {
 // Compare stereo PCM directly in Int16 LSB. See the qualification report for
 // measured error and the reasoning behind these separate sample/RMS budgets.
 const limits = {samplePeak: 4, differenceRms: 0.5, peakDelta: 4, rmsDelta: 0.5, envelopeMs: msPerBlock};
-const report = {limits, fixtures: {}, presets: {}};
+const report = {runId: run.id, limits, fixtures: {}, presets: {}};
 const audio = new Map();
 const failures = [];
 for (const fixture of fixtures) {
@@ -177,4 +202,5 @@ for (const family of ["juno", "fm"]) {
 report.failures = failures;
 writeJson("equivalence", report);
 assert.deepEqual(failures, [], "See " + join(out, "equivalence.json"));
+publish("passed");
 console.log(`PASS: ${fixtures.length} Native/WASM PCM fixtures and two cross-target preset records`);

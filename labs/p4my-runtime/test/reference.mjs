@@ -1,0 +1,80 @@
+const block = 256;
+
+export async function compare(module, assets, fixture, encoded) {
+    const {Runtime} = await import(assets + "runtime.mjs");
+    const runtime = new Runtime(module);
+    runtime.begin();
+    const samples = [];
+    let next = 0;
+    for (let i = 0; i < fixture.blocks; i++) {
+        while (fixture.events[next]?.[0] === i) {
+            let [, type, ...args] = fixture.events[next++];
+            if (["sustain", "bend"].includes(type)) args = [args[0], 0, args[1]];
+            runtime.check(runtime.command({type, args}), type);
+        }
+        samples.push(runtime.render().slice());
+        const expected = fixture.states.find(state => state[0] === i);
+        if (expected) {
+            const {patch, active, sustain, oom} = runtime.state();
+            if (oom || patch !== expected[1] || active !== expected[2] || sustain !== expected[3])
+                throw Error(`${fixture.name} state at block ${i}`);
+        }
+    }
+    runtime.end();
+
+    // Use the production quantum conversion and FIFO consumer. Replace only the
+    // realtime packet sender so OfflineAudioContext can pull without wall time.
+    const source = `
+        import {P4myOutput} from ${JSON.stringify(assets + "worklet.mjs")};
+        import {POOL} from ${JSON.stringify(assets + "pcm.mjs")};
+        class FixtureOutput extends P4myOutput {
+            constructor({processorOptions: {blocks}}) {
+                super();
+                this.blocks = blocks;
+                this.index = 0;
+                this.receive({type: "reset", epoch: 1});
+                for (let i = 0; i < POOL; i++) this.nextBlock();
+            }
+            nextBlock() {
+                if (this.index < this.blocks.length) this.receive({
+                    epoch: 1, sequence: this.index, pcm: this.blocks[this.index++]
+                });
+            }
+            recycle() { this.nextBlock(); }
+        }
+        registerProcessor("fixture-output", FixtureOutput);
+    `;
+    const frames = fixture.blocks * block;
+    const context = new OfflineAudioContext(2, frames, 48000);
+    const url = URL.createObjectURL(new Blob([source], {type: "text/javascript"}));
+    try {
+        await context.audioWorklet.addModule(url);
+    } finally {
+        URL.revokeObjectURL(url);
+    }
+    const output = new AudioWorkletNode(context, "fixture-output", {numberOfInputs: 0, numberOfOutputs: 1,
+        outputChannelCount: [2], processorOptions: {blocks: samples}});
+    output.connect(context.destination);
+    const audio = await context.startRendering();
+    const bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
+    if (bytes.length !== frames * 4 || audio.length !== frames || audio.numberOfChannels !== 2)
+        throw Error("PCM geometry mismatch");
+    const view = new DataView(bytes.buffer);
+    return [0, 1].map(channel => {
+        const pcm = audio.getChannelData(channel);
+        let peak = 0, referencePeak = 0, peakDifference = 0;
+        let sum = 0, refSum = 0, differenceSum = 0;
+        for (let i = 0; i < frames; i++) {
+            const actual = pcm[i] * 32768, reference = view.getInt16(4 * i + channel * 2, true);
+            peak = Math.max(peak, Math.abs(actual));
+            referencePeak = Math.max(referencePeak, Math.abs(reference));
+            peakDifference = Math.max(peakDifference, Math.abs(actual - reference));
+            sum += actual * actual;
+            refSum += reference * reference;
+            differenceSum += (actual - reference) ** 2;
+        }
+        return {frames, peak, referencePeak, peakDifference,
+            rms: Math.sqrt(sum / frames), referenceRms: Math.sqrt(refSum / frames),
+            rmsDifference: Math.sqrt(differenceSum / frames)};
+    });
+}

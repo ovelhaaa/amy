@@ -13,17 +13,17 @@ typedef uint32_t P4myStatus;
 
 enum {
     P4MY_RATE, P4MY_FRAMES, P4MY_CHANNELS, P4MY_VOICES, P4MY_OSCS_PER_VOICE,
-    P4MY_PATCH_COUNT, P4MY_ROM_COMPAT, P4MY_PARAM_COUNT, P4MY_V2_BYTES
+    P4MY_PATCH_COUNT, P4MY_ROM_COMPAT, P4MY_PARAM_COUNT, P4MY_V2_BYTES, P4MY_ROM_COUNT
 };
 typedef uint32_t P4myProfile;
 
 enum {
     P4MY_ID, P4MY_FAMILY, P4MY_PATCH_STATE, P4MY_ACTIVE, P4MY_SUSTAIN,
-    P4MY_EDIT_REVISION, P4MY_FX_REVISION, P4MY_CLIPPED, P4MY_OOM
+    P4MY_EDIT_REVISION, P4MY_FX_REVISION, P4MY_CLIPPED, P4MY_OOM, P4MY_GENERATION
 };
 typedef uint32_t P4myState;
 
-enum { P4MY_ON, P4MY_OFF, P4MY_PEDAL, P4MY_BEND, P4MY_PANIC };
+enum { P4MY_ON, P4MY_OFF, P4MY_PEDAL, P4MY_BEND, P4MY_PANIC, P4MY_ALL_OFF, P4MY_SOUND_OFF, P4MY_MOD };
 typedef uint32_t P4myEvent;
 enum { P4MY_CUTOFF = 0, P4MY_OP_LEVEL_1 = 5, P4MY_OP_RATIO_1 = 11 };
 typedef uint32_t P4myParam;
@@ -32,14 +32,18 @@ P4myStatus p4my_begin(void);
 P4myStatus p4my_end(void);
 uint32_t p4my_profile(P4myProfile key);
 int32_t p4my_patch_id(uint32_t index);
+const char* p4my_patch_name(uint32_t id);
 int32_t p4my_patch_family(uint32_t id);
 int32_t p4my_patch_editable(uint32_t id, uint32_t parameter);
 int32_t p4my_state(P4myState key);
 P4myStatus p4my_load(uint32_t id);
 P4myStatus p4my_event(P4myEvent kind, int32_t channel, int32_t note, int32_t value);
 P4myStatus p4my_override(P4myParam parameter, float value);
+P4myStatus p4my_clear_override(P4myParam parameter);
 P4myStatus p4my_effective(P4myParam parameter, float* value);
 P4myStatus p4my_echo(float time_ms, float feedback, float mix);
+// DSP delay time followed by applied feedback and mix.
+P4myStatus p4my_echo_state(float* values, size_t count);
 P4myStatus p4my_render(int16_t* pcm, size_t samples);
 
 // Copy a NUL-terminated JSON build identity into caller memory.

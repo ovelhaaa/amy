@@ -33,11 +33,30 @@ jobs:
           cmake -S labs/p4my-runtime -B build/p4my-native -DCMAKE_BUILD_TYPE=Release
           cmake --build build/p4my-native --parallel
           ctest --test-dir build/p4my-native --output-on-failure
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: PCM and transport unit tests
+        run: node --test labs/p4my-runtime/test/transport.test.mjs
       - name: Build and compare real WASM
         run: |
           emcmake cmake -S labs/p4my-runtime -B build/p4my-wasm -DCMAKE_BUILD_TYPE=Release
           cmake --build build/p4my-wasm --parallel
           node labs/p4my-runtime/qualify.mjs build/p4my-native/p4my_offline build/p4my-wasm/p4my_offline.js build/p4my-results
+      - name: Verify interrupted runs cannot reuse a successful report
+        run: |
+          node labs/p4my-runtime/test/qualifier.mjs build/p4my-native/p4my_offline \
+            build/p4my-wasm/p4my_offline.js build/p4my-interrupt
+      - name: Qualify staged Live Lab in Chromium
+        run: |
+          python -m pip install playwright==1.62.0
+          export CHROMIUM="$(command -v google-chrome)"
+          ref=$(node -p 'require("./build/p4my-results/current.json").id')
+          node labs/p4my-runtime/stage.mjs build/p4my-wasm/p4my_browser.wasm build/site/amy/p4my-runtime
+          python labs/p4my-runtime/browser_test.py build/site --reference "build/p4my-results/runs/$ref" \
+            --reference-report build/p4my-results/browser-continuity.json --report build/p4my-results/browser-live.json
+          python labs/p4my-runtime/browser_test.py build/site --soak 305 --soak-only \
+            --report build/p4my-results/browser-soak.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
