@@ -76,7 +76,7 @@ export class Engine {
             const fail = message => { if (this.session === session) this.fail(message); };
             worker.onerror = event => { event.preventDefault(); fail(event.message || "Falha no Worker"); };
             worker.onmessageerror = () => fail("Mensagem do Worker inválida");
-            node.onprocessorerror = () => fail("Falha no AudioWorklet");
+            node.addEventListener("processorerror", () => fail("Falha no AudioWorklet"));
             node.port.onmessage = ({data}) => {
                 if (this.session !== session) return;
                 if (data.type === "playing" && data.epoch === this.epoch) {
@@ -258,6 +258,7 @@ export class Engine {
         this.report("reset");
         this.status(phase);
         session.node?.disconnect();
+        session.node?.port.close();
         const closeWorker = new Promise(resolve => {
             if (!session.worker) { resolve(); return; }
             const timer = setTimeout(resolve, 500);
@@ -269,7 +270,14 @@ export class Engine {
             };
             session.worker.postMessage({type: "close"});
         }).finally(() => session.worker?.terminate());
-        this.closing = Promise.allSettled([closeWorker, session.context?.close()]).then(() => {
+        // The old graph is disconnected and its Worker is terminated even if
+        // the browser audio backend stalls while releasing the AudioContext.
+        let closeTimer;
+        const closeContext = Promise.race([
+            Promise.resolve().then(() => session.context?.close()),
+            new Promise(resolve => { closeTimer = setTimeout(resolve, 1500); })
+        ]).finally(() => clearTimeout(closeTimer));
+        this.closing = Promise.allSettled([closeWorker, closeContext]).then(() => {
             this.closing = null;
             this.report("closed");
         });

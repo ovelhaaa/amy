@@ -125,8 +125,15 @@ export async function setup(assets) {
             await wait(() => result?.status === "Valor fora do domínio", "Invalid edit not rejected");
             verify(state.effective[2] === 3.5, "Rejected edit changed read-back");
             const beforeFault = {timing, metrics, rate, junoPeaks};
+            const releaseAudioDevice = session.context.close.bind(session.context);
+            session.context.close = () => new Promise(() => {});
             session.node.dispatchEvent(new Event("processorerror"));
-            await wait(() => error && !engine.session && !engine.closing, "Output failure did not close");
+            await wait(() => error && !engine.session && !engine.closing, "Output failure did not close")
+                .catch(failure => {
+                    throw Error(`${failure.message} (${engine.phase}; context ${session.context.state}; ` +
+                        `session=${Boolean(engine.session)}; closing=${Boolean(engine.closing)}; error=${error})`);
+                });
+            await releaseAudioDevice();
             error = null;
             await engine.start(manifest, 128);
             await playing();
