@@ -2,7 +2,7 @@ import {ABI, Runtime} from "./runtime.mjs";
 import {BLOCK, POOL, RATE} from "./pcm.mjs";
 import {BATCH, valid} from "./protocol.mjs";
 
-let runtime, pcmPort, manifest;
+let runtime, pcmPort;
 let epoch = 0, sequence = 0, lastCommand = 0, blocks = 0, rejected = 0, stopped = false;
 let sumMs = 0, maxMs = 0, loadMaxMs = 0;
 const histogram = new Uint32Array(201); // 0.05 ms buckets, final bucket >= 10 ms.
@@ -85,7 +85,7 @@ onmessage = ({data}) => {
             if (sampleRateHz !== RATE || blockFrames !== BLOCK || channels !== 2 || data.manifest.abi !== ABI)
                 throw Error("Perfil/ABI incompatível");
             runtime.begin();
-            manifest = runtime.manifest();
+            const manifest = runtime.manifest();
             if (manifest.sourceSha256 !== data.manifest.sourceSha256 ||
                 manifest.romSha256 !== data.manifest.romSha256 || manifest.revision !== data.manifest.revision)
                 throw Error("Manifesto e WASM divergentes");

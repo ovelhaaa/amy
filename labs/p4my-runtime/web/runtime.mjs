@@ -9,9 +9,8 @@ export const ABI = 1;
 export class Runtime {
     constructor(module) {
         let memory;
-        let discardedDiagnosticBytes = 0;
         const wasi = {
-            clock_time_get(clock, precision, out) {
+            clock_time_get(clock, _precision, out) {
                 const ms = clock === 0 ? Date.now() : performance.timeOrigin + performance.now();
                 memory.setBigUint64(out, BigInt(Math.round(ms * 1000)) * 1000n, true);
                 return 0;
@@ -22,7 +21,6 @@ export class Runtime {
                 if (fd !== 1 && fd !== 2) return 8;
                 let bytes = 0;
                 for (let i = 0; i < count; i++) bytes += memory.getUint32(iov + 8 * i + 4, true);
-                discardedDiagnosticBytes += bytes;
                 memory.setUint32(result, bytes, true);
                 return 0;
             }
@@ -34,7 +32,6 @@ export class Runtime {
         memory = new DataView(w.memory.buffer);
         w._initialize();
         this.w = w;
-        this.diagnosticBytes = () => discardedDiagnosticBytes;
         this.address = w.p4my_workspace();
         this.profile = Object.fromEntries(profileKeys.map((key, i) => [key, w.p4my_profile(i)]));
         this.pcm = new Int16Array(w.memory.buffer, this.address, this.profile.blockFrames * 2);

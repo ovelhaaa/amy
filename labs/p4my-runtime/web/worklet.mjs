@@ -31,10 +31,10 @@ export class P4myOutput extends AudioWorkletProcessor {
         this.transfer[0] = null;
     }
 
-    halt(message, report = true) {
+    halt(message) {
         this.halted = true;
         this.fifo.reset();
-        if (report) this.port.postMessage({type: "error", message});
+        this.port.postMessage({type: "error", message});
     }
 
     receive(packet) {

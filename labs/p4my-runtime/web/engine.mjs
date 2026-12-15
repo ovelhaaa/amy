@@ -134,7 +134,7 @@ export class Engine {
     receive(data) {
         if (data.type === "error") {
             if (data.state) this.report("state", data.state);
-            this.fail(data.message);
+            this.fail(data.state?.oom ? `${data.message} · OOM ${data.state.oom}` : data.message);
             return;
         }
         const session = this.session;
