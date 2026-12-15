@@ -112,7 +112,7 @@ function drawState() {
     const applied = manifest?.patches.find(patch => patch.id === state?.patch);
     const desired = manifest?.patches.find(patch => patch.id === desiredPatch);
     $("patch-state").textContent = `Solicitado ${patchLabel(desired)} · aplicado ${patchLabel(applied)}${patchError ? " · " + patchError : ""}`;
-    $("active").textContent = state ? `${state.active} notas ativas` : "—";
+    $("active").textContent = state ? `${state.active} ${state.active === 1 ? "nota ativa" : "notas ativas"}` : "—";
     drawEdits();
     if (manifest) definitions("engine-info", [
         ["AudioContext", rate ? `${rate} Hz` : null], ["Runtime", `${manifest.profile.sampleRateHz} Hz`],
@@ -197,12 +197,14 @@ function report(type, value) {
 function setupKeys() {
     const blacks = [1, 3, 6, 8, 10, 13, 15];
     let white = 0;
+    // The final accidental extends half a black key past the ninth white key.
+    const whiteSpan = 9 + 0.29;
     for (let index = 0; index < qwerty.length; index++) {
         const black = blacks.includes(index);
         const key = make("button", qwerty[index].toUpperCase());
         key.className = black ? "key black" : "key";
-        key.style.left = `${(white - (black ? 0.29 : 0)) * 100 / 9}%`;
-        key.style.width = `${(black ? 0.58 : 1) * 100 / 9}%`;
+        key.style.left = `${(white - (black ? 0.29 : 0)) * 100 / whiteSpan}%`;
+        key.style.width = `${(black ? 0.58 : 1) * 100 / whiteSpan}%`;
         key.disabled = true;
         key.onpointerdown = event => {
             event.preventDefault();

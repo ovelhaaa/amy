@@ -29,7 +29,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 #diagnostics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .edit { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; align-items: end; }
 .edit label { grid-column: 1; }
-.edit output { font-size: .76rem; color: #e5cbbb; }
+.edit output { grid-column: 1; font-size: .76rem; color: #e5cbbb; }
 .edit button { grid-column: 2; grid-row: 1 / span 2; padding: 0 6px; font-size: .76rem; min-height: 30px; }
 .controls label { min-width: 75px; }
 .toggle { display: flex; align-items: center; min-height: 34px; }
