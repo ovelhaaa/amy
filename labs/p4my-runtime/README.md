@@ -17,7 +17,7 @@ node labs/p4my-runtime/qualify.mjs build/p4my-native/p4my_offline build/p4my-was
 
 No Windows, use GCC/MinGW e Ninja (`-G Ninja` nas duas configurações) e acrescente `.exe` ao executável Native. O runner aceita `manifest`, `check`, `render EVENTS PCM` e `encode/decode juno|fm RECORD`. Para chamar o runner WASM, use `node build/p4my-wasm/p4my_offline.js` seguido pelos mesmos argumentos. O qualificador materializa os eventos de `fixtures.json` em arquivos de texto com o número total de blocos e uma linha por evento (`bloco operação argumentos`). A numeração começa em zero. Eventos no mesmo bloco preservam a ordem do arquivo.
 
-O diretório de resultados recebe os dois manifestos, os registros V2, os eventos, os estados por bloco, o PCM estéreo intercalado em Int16 little-endian e `equivalence.json`. O PCM está no ponto de saída de `Runtime::render()`, antes do transporte I²S e da etapa DMA. Cada fixture começa em um processo novo. Para acompanhar outra revisão, repita a configuração CMake antes de compilar. O manifesto registra o HEAD na configuração.
+Abra `current.json` no diretório de resultados e consulte o manifesto de execução indicado nele. Uma aprovação tem status `passed` no `run.json` da execução atual. O diretório `runs/<id>/` guarda os manifestos dos builds, registros V2, eventos, estados por bloco, PCM estéreo Int16 little-endian e `equivalence.json`. Uma interrupção abrupta pode deixar o status `running`. Cada fixture começa em um processo novo. O PCM é obtido de `Runtime::render()`, antes do transporte I²S. Cada build atualiza automaticamente o HEAD e o SHA-256 dos insumos C/C++ no cabeçalho de identidade.
 
 ## Contrato experimental
 
@@ -37,3 +37,19 @@ A interface C está em [api.h](api.h). Códigos e IDs usam inteiros fixos de 32 
 `P4MY_OK` vale 0. Os erros distinguem estado do lifecycle, argumento inválido, recurso indisponível, falha do engine, falta de capacidade de fila e registro V2 rejeitado. Ponteiros da ABI C indicam buffers temporários do chamador e não são serializados. Os formatos de intercâmbio da prova são JSON, PCM little-endian e os bytes V2 produzidos pelo codec existente.
 
 No renderer de fixtures, `state` ordena patch, família, situação do patch, notas ativas, sustain, revisão do editor, revisão de FX, amostras saturadas no engine e OOM. `effective` ordena cutoff, nível e ratio, com `null` para um parâmetro indisponível. Os índices de eventos e medições de envelope usam blocos de 5,333 ms.
+
+
+## P4my Live Lab
+
+A E2.2 usa o alvo `p4my_browser.wasm` e mantém o runner Node para as regressões offline. Depois de compilar o build WASM acima:
+
+```sh
+node labs/p4my-runtime/stage.mjs build/p4my-wasm/p4my_browser.wasm build/live-site/amy/p4my-runtime
+python -m http.server 8080 --bind 127.0.0.1 --directory build/live-site
+```
+
+Abra [P4my Live Lab](http://localhost:8080/amy/p4my-runtime/) em Chromium. Clique em **Start Audio** e aguarde **Ativo**. Toque pelo teclado virtual ou pelas teclas indicadas, escolha um patch Juno e varra o cutoff durante uma nota. Repita com o patch FM #128 usando ratio ou nível do operador 2 e ajuste os três controles de delay. Confira os valores solicitados e o read-back e use **Original** para restaurar um parâmetro do patch. A leitura de Delay Time acompanha a transição do runtime. **Panic** e Esc limpam notas e sustain. **Stop Audio** encerra a sessão. Start posterior carrega o patch selecionado de fábrica.
+
+Para Web MIDI, conecte o teclado ao computador, clique em **Ativar Web MIDI**, conceda acesso e selecione dispositivo e canal ou Omni. Toque oito notas, solte-as com sustain ativo e desligue sustain. Use pitch bend e observe as mensagens no monitor. Desconecte com uma tecla pressionada e confirme que a indicação de notas cai a zero. Reconecte e toque uma nova nota sem reiniciar a página. O teste físico do SMK25, a latência ponta a ponta e a comparação com o ESP32-P4 ficam pendentes.
+
+O navegador requer HTTPS ou localhost e um contexto de 48000 Hz. O GitHub Pages recebe os mesmos arquivos gerados por `stage.mjs`. Veja o [relatório E2.2](../../tools/amy-studio/docs/STUDIO_E2_2_REPORT.md) para arquitetura, métricas e qualificação.

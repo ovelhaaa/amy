@@ -1,5 +1,6 @@
 #pragma once
 #define P4MY_REVISION "@revision@"
+#define P4MY_SOURCE_SHA256 "@source_sha@"
 #define P4MY_ROM_SHA256 "@rom_sha@"
 #define P4MY_COMPILER_C "@CMAKE_C_COMPILER_ID@ @CMAKE_C_COMPILER_VERSION@"
 #define P4MY_COMPILER_CXX "@CMAKE_CXX_COMPILER_ID@ @CMAKE_CXX_COMPILER_VERSION@"
@@ -8,3 +9,8 @@
 #define P4MY_COMPILE_OPTIONS "@options@"
 #define P4MY_PLATFORM_DEFINITION "@platform_definition@"
 #define P4MY_LINK_OPTIONS "@platform_link@"
+#define P4MY_C_FLAGS "@effective_c_flags@"
+#define P4MY_CXX_FLAGS "@effective_cxx_flags@"
+#define P4MY_BROWSER_OPTIONS "@browser_link@"
+#define P4MY_EMCC_VERSION "@emcc_version@"
+#define P4MY_LINK_FLAGS "@effective_link_flags@"

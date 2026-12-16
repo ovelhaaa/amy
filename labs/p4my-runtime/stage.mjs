@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import {cp, mkdir, readFile, readdir, writeFile} from "node:fs/promises";
+import {join} from "node:path";
+import {Runtime} from "./web/runtime.mjs";
+
+const [wasmPath, dest] = process.argv.slice(2);
+assert(wasmPath && dest, "node stage.mjs BROWSER.wasm DESTINATION");
+const wasm = await readFile(wasmPath);
+const runtime = new Runtime(new WebAssembly.Module(wasm));
+runtime.begin();
+const manifest = runtime.manifest();
+runtime.end();
+manifest.wasmSha256 = createHash("sha256").update(wasm).digest("hex");
+const web = new URL("./web/", import.meta.url);
+const files = (await readdir(web)).sort();
+const assets = createHash("sha256").update(wasm);
+for (const file of files) assets.update(file + "\0").update(await readFile(new URL(file, web)));
+manifest.assets = assets.digest("hex");
+const dir = join(dest, manifest.assets);
+await mkdir(dir, {recursive: true});
+for (const file of files.filter(file => file !== "index.html")) await cp(new URL(file, web), join(dir, file));
+await writeFile(join(dir, "p4my.wasm"), wasm);
+const build = JSON.stringify(manifest, null, 2) + "\n";
+await writeFile(join(dir, "build.json"), build);
+await writeFile(join(dest, "build.json"), build);
+const html = await readFile(new URL("index.html", web), "utf8");
+await writeFile(join(dest, "index.html"), html.replaceAll("./assets/", `./${manifest.assets}/`));

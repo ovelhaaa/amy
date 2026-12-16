@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>P4my Live Lab</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./assets/style.css">
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>P4my Live Lab</h1><p>Native P4my Runtime · WebAudio/WASM</p></div>
+    <button id="panic" class="panic" disabled>Panic <kbd>Esc</kbd></button>
+  </header>
+  <p id="error" role="alert" hidden></p>
+  <div class="grid">
+    <section aria-labelledby="audio-title">
+      <h2 id="audio-title">Audio Engine <output id="phase" role="status">Parado</output></h2>
+      <div class="buttons"><button id="start" class="primary" disabled>Start Audio</button><button id="stop" disabled>Stop Audio</button></div>
+      <dl id="engine-info"></dl>
+    </section>
+    <section aria-labelledby="factory-title">
+      <h2 id="factory-title">Factory Library</h2>
+      <p id="catalog-size"></p>
+      <div class="split"><label>Buscar por nome <input id="search" type="search" placeholder="Juno, brass, piano…"></label>
+      <label>Família <select id="family"><option value="">Todas</option><option value="1">Juno</option><option value="0">FM</option></select></label></div>
+      <label>Patch solicitado <select id="patch"></select></label>
+      <div class="buttons"><button id="prev">← Anterior</button><button id="next">Próximo →</button></div>
+      <p id="patch-state" role="status">Patch aplicado · —</p>
+    </section>
+    <section aria-labelledby="edit-title">
+      <h2 id="edit-title">Sound Edit</h2>
+      <div id="edits"></div>
+      <p id="edit-state" role="status"></p>
+    </section>
+    <section class="wide" aria-labelledby="play-title">
+      <h2 id="play-title">Performance <output id="active">—</output></h2>
+      <div class="controls">
+        <label>Oitava <select id="octave"></select></label>
+        <label>Velocity <input id="velocity" type="number" min="1" max="127" value="100"></label>
+        <label class="toggle"><input id="sustain" type="checkbox"> Sustain</label>
+        <label>Pitch bend <input id="bend" type="range" min="-8192" max="8191" value="0"></label>
+      </div>
+      <div id="keyboard" aria-label="Teclado virtual"></div>
+      <p>Teclado físico · A W S E D F T G Y H U J K O L P</p>
+    </section>
+    <section aria-labelledby="midi-title">
+      <h2 id="midi-title">MIDI <output id="midi-status">Desativado</output></h2>
+      <button id="midi-enable">Ativar Web MIDI</button>
+      <div class="split"><label>Dispositivo <select id="midi-device" disabled></select></label>
+      <label>Canal <select id="midi-channel"><option value="">Omni</option></select></label></div>
+      <pre id="midi-monitor" aria-label="Monitor MIDI"></pre>
+    </section>
+    <section class="wide" aria-labelledby="diag-title">
+      <h2 id="diag-title">Diagnostics</h2>
+      <dl id="diagnostics"></dl>
+    </section>
+  </div>
+</main>
+<script type="module" src="./assets/app.mjs"></script>
+</body>
+</html>

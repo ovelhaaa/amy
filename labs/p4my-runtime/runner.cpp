@@ -91,7 +91,7 @@ int render(const char* input, const char* output) {
             bytes[2 * i] = char(s & 0xff);
             bytes[2 * i + 1] = char(s >> 8);
         }
-        audio.write(bytes.data(), bytes.size());
+        if (!audio.write(bytes.data(), bytes.size())) return 1;
         std::cout << "{\"state\":[";
         for (int key = P4MY_ID; key <= P4MY_OOM; ++key)
             std::cout << (key ? "," : "") << p4my_state(P4myState(key));
@@ -106,7 +106,10 @@ int render(const char* input, const char* output) {
         }
         std::cout << "]}\n";
     }
-    return !(audio && ok(p4my_end()));
+    audio.flush();
+    audio.close();
+    const bool ended = ok(p4my_end());
+    return !(audio && std::cout && ended);
 }
 
 bool lifecycle_check() {

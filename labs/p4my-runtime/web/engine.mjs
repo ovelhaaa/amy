@@ -1,0 +1,286 @@
+import {CommandQueue} from "./protocol.mjs";
+import {RATE, BLOCK, POOL} from "./pcm.mjs";
+import {ABI} from "./runtime.mjs";
+
+const label = {
+    1: "Runtime indisponível", 2: "Valor fora do domínio", 3: "Recurso indisponível no patch",
+    4: "Falha do engine", 5: "Capacidade do runtime excedida"
+};
+export const maxBufferMs = 1000 * POOL * BLOCK / RATE;
+
+export async function loadAssets() {
+    const response = await fetch(new URL("./build.json", import.meta.url));
+    if (!response.ok) throw Error(`Manifesto HTTP ${response.status}`);
+    const manifest = await response.json();
+    if (manifest.abi !== ABI) throw Error("Versão de assets incompatível");
+    return manifest;
+}
+
+async function loadModule(manifest, signal) {
+    const response = await fetch(new URL("./p4my.wasm", import.meta.url), {signal});
+    if (!response.ok) throw Error(`WASM HTTP ${response.status}`);
+    const bytes = await response.arrayBuffer();
+    const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
+        .map(n => n.toString(16).padStart(2, "0")).join("");
+    if (digest !== manifest.wasmSha256) throw Error("WASM e manifesto de builds diferentes");
+    return WebAssembly.compile(bytes);
+}
+
+export class Engine {
+    constructor(report) {
+        this.report = report;
+        this.epoch = 0;
+        this.seq = 0;
+        this.dropped = 0;
+        this.queue = new CommandQueue((cmd, reason) => this.reject(cmd, reason), () => this.panic());
+    }
+
+    status(value) {
+        this.phase = value;
+        this.report("phase", value);
+    }
+
+    reject(command, message) {
+        this.dropped++;
+        this.report("result", {...command, status: message});
+    }
+
+    async start(manifest, patch) {
+        if (this.session || this.closing) return;
+        if (!globalThis.isSecureContext || !globalThis.AudioContext || !globalThis.AudioWorkletNode ||
+            !globalThis.WebAssembly || !globalThis.Worker) {
+            this.report("error", "Use um navegador com WebAudio, WASM e Workers via HTTPS ou localhost");
+            return;
+        }
+        const session = {inFlight: 0, abort: new AbortController(), initialPatch: patch};
+        this.session = session;
+        this.status("Iniciando");
+        session.timer = setTimeout(() => {
+            if (this.session === session) this.fail("Tempo limite ao inicializar o áudio");
+        }, 10000);
+        try {
+            const context = session.context = new AudioContext({sampleRate: RATE, latencyHint: "interactive"});
+            this.report("rate", context.sampleRate);
+            if (context.sampleRate !== RATE) throw Error(`Taxa negociada: ${context.sampleRate} Hz. P4my requer 48000 Hz.`);
+            const [module] = await Promise.all([loadModule(manifest, session.abort.signal),
+                context.audioWorklet.addModule(new URL("./worklet.mjs", import.meta.url)), context.resume()]);
+            if (this.session !== session) return;
+            const channel = new MessageChannel();
+            const worker = session.worker = new Worker(new URL("./worker.mjs", import.meta.url), {type: "module"});
+            const node = session.node = new AudioWorkletNode(context, "p4my-output", {
+                numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2]
+            });
+            session.gain = context.createGain();
+            session.gain.gain.value = 0;
+            node.connect(session.gain).connect(context.destination);
+            const fail = message => { if (this.session === session) this.fail(message); };
+            worker.onerror = event => { event.preventDefault(); fail(event.message || "Falha no Worker"); };
+            worker.onmessageerror = () => fail("Mensagem do Worker inválida");
+            node.addEventListener("processorerror", () => fail("Falha no AudioWorklet"));
+            node.port.onmessage = ({data}) => {
+                if (this.session !== session) return;
+                if (data.type === "playing" && data.epoch === this.epoch) {
+                    session.primed = true;
+                    this.confirmPlaying(session);
+                }
+                if (data.type === "metrics") {
+                    this.report("metrics", data);
+                    if (data.rebufferFrames >= RATE) fail("Fluxo PCM interrompido por mais de um segundo");
+                }
+                if (data.type === "error") fail(data.message);
+            };
+            worker.onmessage = ({data}) => {
+                if (this.session === session) this.receive(data);
+            };
+            context.onstatechange = () => {
+                if (this.session !== session) return;
+                if (context.state === "closed") fail("AudioContext encerrado");
+                else if (context.state !== "running") {
+                    this.barrier("panic", [], "Suspenso");
+                } else {
+                    this.confirmPlaying(session);
+                }
+            };
+            const command = this.prepareBarrier("load", [session.initialPatch], "Iniciando");
+            node.port.postMessage({type: "connect", port: channel.port1}, [channel.port1]);
+            worker.postMessage({type: "init", manifest, module, port: channel.port2, command}, [channel.port2]);
+            this.watch(session);
+        } catch (error) {
+            if (this.session === session) this.fail(error.message);
+        }
+    }
+
+    watch(session) {
+        clearTimeout(session.timer);
+        if (session.context.state !== "running") return;
+        session.timer = setTimeout(() => {
+            if (this.session === session && (!session.applied || !session.primed) &&
+                session.context.state === "running") this.fail("O runtime não entregou PCM");
+        }, 5000);
+    }
+
+    confirmPlaying(session) {
+        if (session.context.state !== "running") return;
+        if (!session.applied || !session.primed) {
+            this.watch(session);
+            return;
+        }
+        clearTimeout(session.timer);
+        const {gain, context} = session;
+        gain.gain.setTargetAtTime(1, context.currentTime, 0.003);
+        this.status("Ativo");
+    }
+
+    receive(data) {
+        if (data.type === "error") {
+            if (data.state) this.report("state", data.state);
+            this.fail(data.state?.oom ? `${data.message} · OOM ${data.state.oom}` : data.message);
+            return;
+        }
+        const session = this.session;
+        if (data.type === "ack") {
+            if (data.batch) session.inFlight = 0;
+            if (data.epoch === this.epoch) {
+                if (data.state) this.report("state", data.state);
+                for (const result of data.results) {
+                    if (result.epoch === this.epoch)
+                        this.report("result", {...result, status: label[result.status] || result.status});
+                }
+                const result = data.results.find(result => result.seq === session.barrier?.seq);
+                if (result) {
+                    if (result.status && session.barrier.type === "panic") {
+                        this.fail(String(result.status));
+                        return;
+                    }
+                    session.applied = true;
+                    if (!session.waiting) this.confirmPlaying(session);
+                }
+            }
+            this.pump();
+        } else if (data.type === "state" && data.epoch === this.epoch) {
+            this.report("state", data.state);
+            this.report("timing", data);
+        }
+    }
+
+    prepareBarrier(type, args, phase) {
+        this.epoch++;
+        this.queue.clear();
+        const session = this.session;
+        session.primed = session.applied = false;
+        const command = session.barrier = {type, args, seq: ++this.seq, epoch: this.epoch};
+        const {gain, context} = session;
+        gain.gain.cancelScheduledValues(context.currentTime);
+        gain.gain.setValueAtTime(0, context.currentTime);
+        this.report("reset", command);
+        this.status(phase);
+        return command;
+    }
+
+    barrier(type, args, phase) {
+        const session = this.session;
+        if (!session?.worker) return;
+        // Serialize barriers. Only the latest unsent request survives pressure.
+        if (!session.applied && session.barrier) {
+            if (session.waiting) this.reject(session.waiting, "Substituído por uma transição mais recente");
+            session.waiting = {type, args};
+            if (type === "panic") {
+                const {gain, context} = session;
+                gain.gain.cancelScheduledValues(context.currentTime);
+                gain.gain.setValueAtTime(0, context.currentTime);
+                this.queue.clear();
+                this.report("reset", session.barrier);
+                this.status(phase);
+            }
+            return;
+        }
+        const command = this.prepareBarrier(type, args, phase);
+        session.worker.postMessage({type: "barrier", command});
+        this.watch(session);
+        return command.seq;
+    }
+
+    patch(id) {
+        if (!this.session) return;
+        if (!this.session.worker) this.session.initialPatch = id;
+        else return this.barrier("load", [id], "Carregando patch");
+    }
+    panic() { return this.barrier("panic", [], "Limpando notas"); }
+
+    get accepting() {
+        return this.phase === "Ativo" && this.session?.context.state === "running";
+    }
+
+    command(type, ...args) {
+        if (!this.accepting) return;
+        const command = {type, args, seq: ++this.seq, epoch: this.epoch};
+        if (!this.queue.push(command)) return;
+        if (!this.scheduled) {
+            this.scheduled = true;
+            queueMicrotask(() => {
+                this.scheduled = false;
+                this.pump();
+            });
+        }
+        return command.seq;
+    }
+
+    pump() {
+        const session = this.session;
+        if (!session) return;
+        if (session.applied && session.waiting) {
+            const {type, args} = session.waiting;
+            session.waiting = null;
+            this.barrier(type, args, session.context.state === "running" ? "Aplicando transição" : "Suspenso");
+        }
+        if (!session.inFlight && this.accepting && this.queue.pending.length) {
+            const commands = this.queue.take();
+            session.inFlight = commands.length;
+            session.worker.postMessage({type: "batch", commands});
+        }
+        this.report("queue", {pending: this.queue.pending.length + session.inFlight, dropped: this.dropped});
+    }
+
+    fail(message) {
+        this.stop("Erro");
+        this.report("error", message);
+    }
+
+    stop(phase = "Parado") {
+        if (this.closing) return this.closing;
+        const session = this.session;
+        if (!session) return;
+        this.session = null;
+        session.abort.abort();
+        clearTimeout(session.timer);
+        this.epoch++;
+        this.queue.clear();
+        this.report("reset");
+        this.status(phase);
+        session.node?.disconnect();
+        session.node?.port.close();
+        const closeWorker = new Promise(resolve => {
+            if (!session.worker) { resolve(); return; }
+            const timer = setTimeout(resolve, 500);
+            session.worker.onmessage = ({data}) => {
+                if (data.type === "closed") {
+                    clearTimeout(timer);
+                    resolve();
+                }
+            };
+            session.worker.postMessage({type: "close"});
+        }).finally(() => session.worker?.terminate());
+        // The old graph is disconnected and its Worker is terminated even if
+        // the browser audio backend stalls while releasing the AudioContext.
+        let closeTimer;
+        const closeContext = Promise.race([
+            Promise.resolve().then(() => session.context?.close()),
+            new Promise(resolve => { closeTimer = setTimeout(resolve, 1500); })
+        ]).finally(() => clearTimeout(closeTimer));
+        this.closing = Promise.allSettled([closeWorker, closeContext]).then(() => {
+            this.closing = null;
+            this.report("closed");
+        });
+        return this.closing;
+    }
+}

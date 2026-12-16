@@ -32,26 +32,50 @@ target_compile_definitions(p4my PRIVATE ${profile})
 target_compile_options(p4my PRIVATE ${options})
 
 find_package(Git REQUIRED)
-execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD WORKING_DIRECTORY "${REPO}"
-    OUTPUT_VARIABLE revision OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
-# Firmware catalog generator hashes LF-normalized input.
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${AMY_SRC_DIR}/patches.h")
-file(READ "${AMY_SRC_DIR}/patches.h" rom)
-string(SHA256 rom_sha "${rom}")
 if(EMSCRIPTEN)
+    execute_process(COMMAND "${CMAKE_C_COMPILER}" --version
+        OUTPUT_VARIABLE emcc_version COMMAND_ERROR_IS_FATAL ANY)
+    string(REGEX MATCH "[0-9]+\\.[0-9]+\\.[0-9]+" emcc_version "${emcc_version}")
     set(platform_definition AMY_OFFLINE_WASM=1)
     target_compile_definitions(p4my PRIVATE ${platform_definition})
+    set(browser_link --no-entry -sSTANDALONE_WASM=1 -sFILESYSTEM=0
+        -sINITIAL_MEMORY=33554432 -sALLOW_MEMORY_GROWTH=0 -sSTACK_SIZE=1048576 -sABORTING_MALLOC=0)
     set(platform_link -sENVIRONMENT=node -sNODERAWFS=1 -sINITIAL_MEMORY=33554432
         -sALLOW_MEMORY_GROWTH=0 -sSTACK_SIZE=1048576)
 else()
     set(platform_link "Threads::Threads;m")
 endif()
-configure_file(build_info.h.in build_info.h @ONLY)
+string(TOUPPER "${CMAKE_BUILD_TYPE}" build_config)
+set(effective_c_flags "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_${build_config}}")
+set(effective_cxx_flags "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${build_config}}")
+set(effective_link_flags "${CMAKE_EXE_LINKER_FLAGS} ${CMAKE_EXE_LINKER_FLAGS_${build_config}}")
+configure_file(stamp.cmake.in stamp.cmake @ONLY)
+add_custom_target(p4my_build_identity
+    COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_BINARY_DIR}/stamp.cmake"
+    BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/build_info.h"
+    VERBATIM)
+add_dependencies(p4my p4my_build_identity)
 
 add_executable(p4my_offline runner.cpp)
 target_link_libraries(p4my_offline PRIVATE p4my)
 if(EMSCRIPTEN)
-    target_link_options(p4my_offline PRIVATE ${platform_link})
+    set(offline_exports _main _p4my_begin _p4my_end _p4my_profile _p4my_patch_id
+        _p4my_patch_family _p4my_patch_editable _p4my_state _p4my_load _p4my_event
+        _p4my_override _p4my_effective _p4my_echo _p4my_render _p4my_build_info
+        _p4my_encode_probe _p4my_decode_probe)
+    list(JOIN offline_exports "," offline_exports_csv)
+    target_link_options(p4my_offline PRIVATE ${platform_link} "-sEXPORTED_FUNCTIONS=${offline_exports_csv}")
+
+    add_executable(p4my_browser browser.cpp)
+    target_link_libraries(p4my_browser PRIVATE p4my)
+    set_target_properties(p4my_browser PROPERTIES SUFFIX ".wasm")
+    target_include_directories(p4my_browser PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    set(browser_exports _p4my_workspace _p4my_browser_options _p4my_begin _p4my_end _p4my_profile
+        _p4my_patch_id _p4my_patch_name _p4my_patch_family _p4my_patch_editable _p4my_state _p4my_load
+        _p4my_event _p4my_override _p4my_clear_override _p4my_effective _p4my_echo _p4my_echo_state
+        _p4my_render _p4my_build_info)
+    list(JOIN browser_exports "," browser_exports_csv)
+    target_link_options(p4my_browser PRIVATE ${browser_link} "-sEXPORTED_FUNCTIONS=${browser_exports_csv}")
 else()
     find_package(Threads REQUIRED)
     target_link_libraries(p4my PUBLIC Threads::Threads m)
