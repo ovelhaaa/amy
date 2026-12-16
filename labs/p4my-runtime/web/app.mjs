@@ -36,7 +36,13 @@ function storeProfile() {
 const monitor = [], keys = [], edits = new Map(), pending = new Map();
 const echoDesired = [350, 0.4, 0];
 const engine = new Engine(report);
-const playing = new Performance((...args) => engine.commandAt(dispatchTimestamp ?? performance.now(), ...args));
+const keyOwners = new Map();
+const playing = new Performance(
+    (...args) => engine.commandAt(dispatchTimestamp ?? performance.now(), ...args),
+    owner => {
+        if (keyOwners.has(owner)) clearKey(owner);
+        if (owner === "ui") $("sustain").checked = false;
+    });
 
 function definitions(id, pairs) {
     $(id).replaceChildren(...pairs.flatMap(([title, value]) => [make("dt", title), make("dd", value ?? "—")]));
@@ -213,6 +219,7 @@ function report(type, value) {
             break;
         case "reset":
             playing.reset();
+            keyOwners.clear();
             $("sustain").checked = false;
             $("bend").value = 0;
             for (const key of keys) key.classList.remove("pressed");
@@ -222,6 +229,7 @@ function report(type, value) {
             if (!value) { state = metrics = timing = queue = rate = null; drawState(); }
             break;
         case "result": {
+            playing.result(value);
             const group = pending.get(value.seq);
             if (group) {
                 pending.delete(value.seq);
@@ -270,7 +278,7 @@ function setupKeys() {
             key.setPointerCapture(event.pointerId);
             playKey(`pointer:${event.pointerId}`, index, event.timeStamp);
         };
-        const release = event => releaseKey(`pointer:${event.pointerId}`, index, event.timeStamp);
+        const release = event => releaseKey(`pointer:${event.pointerId}`, event.timeStamp);
         key.onpointerup = key.onpointercancel = key.onlostpointercapture = release;
         key.onkeydown = event => {
             if (event.key === " " || event.key === "Enter") {
@@ -279,7 +287,7 @@ function setupKeys() {
             }
         };
         key.onkeyup = event => {
-            if (event.key === " " || event.key === "Enter") releaseKey("keyboard-button:" + index, index, event.timeStamp);
+            if (event.key === " " || event.key === "Enter") releaseKey("keyboard-button:" + index, event.timeStamp);
         };
         if (!black) white++;
         $("keyboard").append(key);
@@ -298,12 +306,21 @@ function playKey(owner, index, timestamp) {
     if (!engine.accepting) return;
     const note = 12 * (1 + Number($("octave").value)) + index;
     const velocity = Math.min(127, Math.max(1, Math.round($("velocity").value) || 100));
-    if (atInputTime(timestamp, () => playing.on(owner, localChannel, note, velocity))) keys[index].classList.add("pressed");
+    if (atInputTime(timestamp, () => playing.on(owner, localChannel, note, velocity))) {
+        keyOwners.set(owner, index);
+        keys[index].classList.add("pressed");
+    }
 }
 
-function releaseKey(owner, index, timestamp) {
+function clearKey(owner) {
+    const index = keyOwners.get(owner);
+    keyOwners.delete(owner);
+    if (![...keyOwners.values()].includes(index)) keys[index]?.classList.remove("pressed");
+}
+
+function releaseKey(owner, timestamp) {
     atInputTime(timestamp, () => playing.off(owner));
-    keys[index]?.classList.remove("pressed");
+    clearKey(owner);
 }
 
 function handleMidi(event) {
@@ -320,7 +337,7 @@ function handleMidi(event) {
         if (type === "on") playing.on(owner, channel, id, value);
         else if (type === "off") playing.off(owner);
         else if (type === "sustain") playing.pedal(`midi-pedal:${channel}`, channel, value);
-        else if (type === "channelOff") playing.channelOff(channel, value);
+        else if (type === "channelOff") playing.channelOff(channel, value, source => source.startsWith("midi:") || source.startsWith("midi-pedal:"));
         else engine.commandAt(dispatchTimestamp, type, channel, 0, value);
     });
 }
@@ -363,7 +380,7 @@ for (const [id, step] of [["prev", -1], ["next", 1]]) $(id).onclick = () => {
     const next = index < 0 ? (step > 0 ? 0 : list.length - 1) : (index + step + list.length) % list.length;
     if (list[next]) selectPatch(list[next].id);
 };
-$("sustain").onchange = () => playing.pedal("ui", localChannel, $("sustain").checked);
+$("sustain").onchange = () => { if (!playing.pedal("ui", localChannel, $("sustain").checked)) $("sustain").checked = false; };
 $("bend").oninput = () => engine.command("bend", localChannel, 0, Number($("bend").value));
 $("bend").onchange = () => { $("bend").value = 0; $("bend").oninput(); };
 $("midi-enable").onclick = async () => {
@@ -390,7 +407,7 @@ window.addEventListener("keydown", event => {
     const index = keyIndex(event);
     if (index >= 0) { event.preventDefault(); playKey(event.code, index, event.timeStamp); }
 });
-window.addEventListener("keyup", event => releaseKey(event.code, keyIndex(event), event.timeStamp));
+window.addEventListener("keyup", event => releaseKey(event.code, event.timeStamp));
 window.addEventListener("blur", () => engine.panic());
 document.addEventListener("visibilitychange", () => { if (document.hidden) engine.panic(); });
 window.addEventListener("pagehide", () => engine.stop());

@@ -2,17 +2,22 @@ export const qwerty = "awsedftgyhujkolp";
 export const localChannel = 15;
 
 export class Performance {
-    constructor(send) {
+    constructor(send, onLost = () => {}) {
         this.send = send;
+        this.onLost = onLost;
         this.notes = new Map();
         this.sustain = new Map();
     }
 
     on(owner, channel, note, velocity) {
         if (this.notes.has(owner) || !velocity) return false;
-        const alreadyHeld = [...this.notes.values()].some(entry => entry.channel === channel && entry.note === note);
-        if (!alreadyHeld && !this.send("on", channel, note, velocity)) return false;
-        this.notes.set(owner, {channel, note});
+        let entry = [...this.notes.values()].find(held => held.channel === channel && held.note === note);
+        if (!entry) {
+            const seq = this.send("on", channel, note, velocity);
+            if (!seq) return false;
+            entry = {channel, note, seq};
+        }
+        this.notes.set(owner, entry);
         return true;
     }
 
@@ -20,21 +25,56 @@ export class Performance {
         const entry = this.notes.get(owner);
         if (!entry) return;
         this.notes.delete(owner);
-        if (![...this.notes.values()].some(other => other.channel === entry.channel && other.note === entry.note))
-            this.send("off", entry.channel, entry.note);
+        if (![...this.notes.values()].includes(entry)) this.send("off", entry.channel, entry.note);
     }
 
     pedal(owner, channel, pressed) {
-        const before = [...this.sustain.values()].includes(channel);
-        if (pressed) this.sustain.set(owner, channel);
-        else this.sustain.delete(owner);
-        const after = [...this.sustain.values()].includes(channel);
-        if (before !== after) this.send("sustain", channel, 0, Number(after));
+        if (!pressed) {
+            const entry = this.sustain.get(owner);
+            if (!entry) return false;
+            this.sustain.delete(owner);
+            if (![...this.sustain.values()].includes(entry)) this.send("sustain", entry.channel, 0, 0);
+            return true;
+        }
+        let entry = [...this.sustain.values()].find(held => held.channel === channel);
+        if (!entry) {
+            const seq = this.send("sustain", channel, 0, 1);
+            if (!seq) return false;
+            entry = {channel, seq};
+        }
+        this.sustain.set(owner, entry);
+        return true;
     }
 
-    channelOff(channel, hard) {
-        for (const [owner, entry] of this.notes) if (entry.channel === channel) this.notes.delete(owner);
-        for (const [owner, value] of this.sustain) if (value === channel) this.sustain.delete(owner);
+    result({seq, status}) {
+        // Sequences are unique across Engine generations. After reset there are
+        // no owners for old sequences, even if a late ACK repeats a result.
+        for (const owners of [this.notes, this.sustain]) {
+            for (const [owner, entry] of owners) {
+                if (entry.seq !== seq) continue;
+                if (status) {
+                    owners.delete(owner);
+                    this.onLost(owner);
+                }
+            }
+            if (!status) {
+                const entry = [...owners.values()].find(held => held.seq === seq);
+                if (entry) entry.seq = null;
+            }
+        }
+    }
+
+    channelOff(channel, hard, matches = () => true) {
+        const notes = [...this.notes].filter(([, entry]) => entry.channel === channel);
+        const pedals = [...this.sustain].filter(([, entry]) => entry.channel === channel);
+        if ([...notes, ...pedals].some(([owner]) => !matches(owner))) {
+            // Channel-wide commands would also release keys owned by another source.
+            for (const [owner] of notes) if (matches(owner)) this.off(owner);
+            for (const [owner] of pedals) if (matches(owner)) this.pedal(owner, channel, false);
+            return;
+        }
+        for (const [owner] of notes) this.notes.delete(owner);
+        for (const [owner] of pedals) this.sustain.delete(owner);
         this.send(hard ? "soundOff" : "allOff", channel);
     }
 
