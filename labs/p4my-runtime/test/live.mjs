@@ -24,6 +24,7 @@ export async function setup(assets, options = {}) {
         const transitions = [];
         const clippingByPatch = {};
         let countedClips = 0;
+        const observedPeak = [0, 0];
         const appliedEvents = [];
         const patchFor = cycle => family === "juno" ? 0 : family === "fm" ? 128 : cycle % 32 === 0 ? 128 : 0;
         const engine = new Engine((type, value) => {
@@ -36,7 +37,11 @@ export async function setup(assets, options = {}) {
                 countedClips = value.clipped;
                 state = value;
             }
-            if (type === "metrics") metrics = value;
+            if (type === "metrics") {
+                metrics = value;
+                observedPeak[0] = Math.max(observedPeak[0], metrics.peakL);
+                observedPeak[1] = Math.max(observedPeak[1], metrics.peakR);
+            }
             if (type === "timing") timing = value;
             if (type === "error") error = value;
             if (type === "result") {
@@ -128,11 +133,11 @@ export async function setup(assets, options = {}) {
                 await wait(() => metrics !== previousMetrics, "No final audio metrics");
                 const audioSeconds = session.context.currentTime - audioStart;
                 const elapsedSeconds = (performance.now() - chrono) / 1000;
-                const report = {audioSeconds, elapsedSeconds, cycle, sustained, rate, metrics, timing,
+                const report = {audioSeconds, elapsedSeconds, cycle, sustained, rate, observedPeak, metrics, timing,
                     queue, state, clippingByPatch, config: session.profile, quantum: metrics?.quantum, transitions,
                     baseLatency: session.context.baseLatency, outputLatency: session.context.outputLatency};
                 if (gainTrace) {
-                    const frames = timing.blocks;
+                    const frames = timing.timing.blocks;
                     window.gainTrace = {blocks: frames, events: appliedEvents.filter(([block]) => block < frames)};
                 }
                 window.qualificationReport = report;

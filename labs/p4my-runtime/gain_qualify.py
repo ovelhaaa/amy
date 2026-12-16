@@ -58,6 +58,14 @@ def events(patch, velocity, polyphony, scenario):
 def run(exe, case):
     patch, velocity, polyphony, scenario = case
     blocks, rows = events(*case)
+    data = measure(exe, blocks, rows)
+    data.update(patch=patch if scenario != "e23-mixed" else None,
+                velocity=velocity, polyphony=polyphony, scenario=scenario, blocks=blocks)
+    assert data["maxActive"] >= polyphony, data
+    return data
+
+
+def measure(exe, blocks, rows):
     with tempfile.TemporaryDirectory(prefix="gain-") as directory:
         path = pathlib.Path(directory, "case.txt")
         path.write_text(str(blocks) + "\n" + "\n".join(" ".join(map(str, row)) for row in rows), encoding="ascii")
@@ -70,22 +78,43 @@ def run(exe, case):
             channel["crestDb"] = 20 * math.log10(peak / rms) if rms else None
             channel["hardPercent"] = 100 * channel["hard"] / count
             channel["longestHardMs"] = channel["longestHardFrames"] / 48
-    data.update(patch=patch if scenario != "e23-mixed" else None,
-                velocity=velocity, polyphony=polyphony, scenario=scenario, blocks=blocks)
     assert data["oom"] == 0, data
-    assert data["maxActive"] >= polyphony, data
     return data
+
+
+def replay(exe, path):
+    lines = path.read_text(encoding="ascii").splitlines()
+    blocks = int(lines[0])
+    rows = [line.split() for line in lines[1:] if line.strip()]
+    variants = {
+        "captured": rows,
+        "delay-off": [row[:-1] + ["0"] if row[1] == "echo" else row for row in rows],
+        "factory-cutoff": [row for row in rows if row[1:3] != ["edit", "0"]],
+        "no-bend": [row for row in rows if row[1] != "bend"],
+        "no-sustain": [row for row in rows if row[1] != "sustain"],
+    }
+    return {name: measure(exe, blocks, sequence) for name, sequence in variants.items()}
+
 
 
 def main():
     cli = argparse.ArgumentParser()
     cli.add_argument("engine", type=pathlib.Path)
     cli.add_argument("output", type=pathlib.Path)
-    cli.add_argument("--catalog", action="store_true")
+    mode = cli.add_mutually_exclusive_group()
+    mode.add_argument("--catalog", action="store_true")
+    mode.add_argument("--replay", type=pathlib.Path)
     cli.add_argument("--jobs", type=int, default=2)
     args = cli.parse_args()
     exe = str(args.engine.resolve())
     manifest = json.loads(subprocess.check_output([exe, "manifest"], text=True))
+    build = {k: manifest[k] for k in ("revision", "sourceSha256", "romSha256")}
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    if args.replay:
+        data = {"build": build, "replay": replay(exe, args.replay)}
+        args.output.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        print("AMY rails by replay variant:", {k: v["runtimeRails"] for k, v in data["replay"].items()})
+        return
     admitted = {patch["id"] for patch in manifest["patches"]}
     assert set(REPRESENTATIVE) <= admitted
     cases = [(patch, velocity, polyphony, "default")
@@ -97,9 +126,7 @@ def main():
         cases += [(patch, 127, 8, "catalog") for patch in sorted(admitted)]
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
         data = list(pool.map(lambda case: run(exe, case), cases))
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps({"build": {k: manifest[k] for k in ("revision", "sourceSha256", "romSha256")},
-                                       "cases": data}, indent=2) + "\n", encoding="utf-8")
+    args.output.write_text(json.dumps({"build": build, "cases": data}, indent=2) + "\n", encoding="utf-8")
     print(f"{len(data)} gain cases, {sum(case['runtimeRails'] > 0 for case in data)} with AMY rail hits")
 
 

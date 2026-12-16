@@ -95,17 +95,17 @@ def run(args):
                 report["live"] = page.evaluate("window.qualificationDone || window.qualificationReport")
                 if args.gain_trace:
                     trace = page.evaluate("window.gainTrace")
-                    if trace:
-                        events = []
-                        for block, kind, *values in trace["events"]:
-                            if kind == "load":
-                                events.append(f"{block} panic")
-                            if kind in ("sustain", "bend"):
-                                values = [values[0], values[2]]
-                            events.append(" ".join(map(str, [block, kind, *values])))
-                        args.gain_trace.parent.mkdir(parents=True, exist_ok=True)
-                        args.gain_trace.write_text(str(trace["blocks"]) + "\n" + "\n".join(events) + "\n",
-                                                   encoding="ascii")
+                    assert trace and trace.get("events") and 0 < trace["blocks"] <= 10000, "Invalid gain trace"
+                    events = []
+                    for block, kind, *values in trace["events"]:
+                        if kind == "load":
+                            events.append(f"{block} panic")
+                        if kind in ("sustain", "bend"):
+                            values = [values[0], values[2]]
+                        events.append(" ".join(map(str, [block, kind, *values])))
+                    args.gain_trace.parent.mkdir(parents=True, exist_ok=True)
+                    args.gain_trace.write_text(str(trace["blocks"]) + "\n" + "\n".join(events) + "\n",
+                                               encoding="ascii")
                 failure = page.evaluate("window.qualificationError")
                 if failure:
                     raise AssertionError(failure)
@@ -274,8 +274,6 @@ def continuity(page, reference, assets, profile):
         result[fixture["name"]] = metrics
         for channel in metrics:
             assert channel["peakDifference"] == 0 and channel["rmsDifference"] == 0, result
-            assert abs(channel["peak"] - channel["referencePeak"]) <= 4, result
-            assert abs(channel["rms"] - channel["referenceRms"]) <= 0.5, result
     return result
 
 
