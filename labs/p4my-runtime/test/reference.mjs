@@ -1,6 +1,6 @@
 const block = 256;
 
-export async function compare(module, assets, fixture, encoded) {
+export async function compare(module, assets, fixture, encoded, profileId) {
     const {Runtime} = await import(assets + "runtime.mjs");
     const runtime = new Runtime(module);
     runtime.begin();
@@ -26,14 +26,15 @@ export async function compare(module, assets, fixture, encoded) {
     // realtime packet sender so OfflineAudioContext can pull without wall time.
     const source = `
         import {P4myOutput} from ${JSON.stringify(assets + "worklet.mjs")};
-        import {POOL} from ${JSON.stringify(assets + "pcm.mjs")};
+        import {pcmProfile} from ${JSON.stringify(assets + "pcm.mjs")};
         class FixtureOutput extends P4myOutput {
             constructor({processorOptions: {blocks}}) {
-                super();
+                const profile = pcmProfile(${JSON.stringify(profileId)});
+                super({processorOptions: {profile}});
                 this.blocks = blocks;
                 this.index = 0;
                 this.receive({type: "reset", epoch: 1});
-                for (let i = 0; i < POOL; i++) this.nextBlock();
+                for (let i = 0; i < profile.blocks; i++) this.nextBlock();
             }
             nextBlock() {
                 if (this.index < this.blocks.length) this.receive({

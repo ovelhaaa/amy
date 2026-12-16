@@ -1,12 +1,12 @@
 import {CommandQueue, isRelease} from "./protocol.mjs";
-import {RATE, BLOCK, POOL} from "./pcm.mjs";
+import {RATE, pcmProfile, framesToMs} from "./pcm.mjs";
+import {absoluteNow, audioClock, Samples} from "./timing.mjs";
 import {ABI} from "./runtime.mjs";
 
 const label = {
     1: "Runtime indisponível", 2: "Valor fora do domínio", 3: "Recurso indisponível no patch",
     4: "Falha do engine", 5: "Capacidade do runtime excedida"
 };
-export const maxBufferMs = 1000 * POOL * BLOCK / RATE;
 
 export async function loadAssets() {
     const response = await fetch(new URL("./build.json", import.meta.url));
@@ -29,6 +29,7 @@ async function loadModule(manifest, signal) {
 export class Engine {
     constructor(report) {
         this.report = report;
+        this.phase = "Parado";
         this.epoch = 0;
         this.seq = 0;
         this.dropped = 0;
@@ -46,14 +47,18 @@ export class Engine {
         this.report("result", {...command, status: message});
     }
 
-    async start(manifest, patch) {
+    async start(manifest, patch, profileId) {
         if (this.session || this.closing) return;
         if (!globalThis.isSecureContext || !globalThis.AudioContext || !globalThis.AudioWorkletNode ||
             !globalThis.WebAssembly || !globalThis.Worker) {
             this.report("error", "Use um navegador com WebAudio, WASM e Workers via HTTPS ou localhost");
             return;
         }
-        const session = {inFlight: null, abort: new AbortController(), initialPatch: patch};
+        let profile;
+        try { profile = pcmProfile(profileId); }
+        catch (error) { this.report("error", error.message); return; }
+        const session = {inFlight: null, abort: new AbortController(), initialPatch: patch, profile,
+            delivery: new Samples()};
         this.session = session;
         this.status("Iniciando");
         session.timer = setTimeout(() => {
@@ -69,7 +74,8 @@ export class Engine {
             const channel = new MessageChannel();
             const worker = session.worker = new Worker(new URL("./worker.mjs", import.meta.url), {type: "module"});
             const node = session.node = new AudioWorkletNode(context, "p4my-output", {
-                numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2]
+                numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
+                processorOptions: {profile}
             });
             session.gain = context.createGain();
             session.gain.gain.value = 0;
@@ -82,10 +88,17 @@ export class Engine {
                 if (this.session !== session) return;
                 if (data.type === "playing" && data.epoch === this.epoch) {
                     session.primed = true;
+                    session.pcmStart = data;
                     this.confirmPlaying(session);
                 }
-                if (data.type === "metrics") {
-                    this.report("metrics", data);
+                if (data.type === "metrics" && data.epoch === this.epoch) {
+                    if (data.delivery && context.state === "running") {
+                        const estimated = audioClock(context) + framesToMs(data.delivery.frame) - data.delivery.sentAt;
+                        // The render clock is sampled at quantum granularity. Keep signed
+                        // residuals within a quantum as zero and discard stale correlations.
+                        if (estimated >= -framesToMs(data.quantum)) session.delivery.add(Math.max(0, estimated));
+                    }
+                    this.report("metrics", {...data, transportEstimate: session.delivery.snapshot()});
                     if (data.rebufferFrames >= RATE) fail("Fluxo PCM interrompido por mais de um segundo");
                 }
                 if (data.type === "error") fail(data.message);
@@ -104,7 +117,7 @@ export class Engine {
             };
             const command = this.prepareBarrier("load", [session.initialPatch], "Iniciando");
             node.port.postMessage({type: "connect", port: channel.port1}, [channel.port1]);
-            worker.postMessage({type: "init", manifest, module, port: channel.port2, command}, [channel.port2]);
+            worker.postMessage({type: "init", manifest, module, port: channel.port2, command, profile}, [channel.port2]);
             this.watch(session);
         } catch (error) {
             if (this.session === session) this.fail(error.message);
@@ -121,15 +134,24 @@ export class Engine {
     }
 
     confirmPlaying(session) {
-        if (session.context.state !== "running" || session.waitingPanic || session.waitingPatch) return;
+        if (session.context.state !== "running") return;
         if (!session.applied || !session.primed) {
             this.watch(session);
             return;
         }
+        if (session.waitingPanic || session.waitingPatch || session.confirmed === this.epoch) return;
         clearTimeout(session.timer);
+        session.confirmed = this.epoch;
         const {gain, context} = session;
         gain.gain.setTargetAtTime(1, context.currentTime, 0.003);
         this.status("Ativo");
+        if (session.barrier?.type === "load") {
+            const pcm = session.pcmStart;
+            this.report("transition", {epoch: this.epoch, ackMs: session.ackMs,
+                readyMs: performance.now() - session.barrier.requestedAt, workerMs: session.barrierMs,
+                invalidatedFrames: pcm?.invalidatedFrames, primingMs: pcm ? framesToMs(pcm.frame - pcm.resetFrame) : null,
+                gainRampMs: pcm ? framesToMs(pcm.fadeFrames) : null});
+        }
     }
 
     receive(data) {
@@ -155,6 +177,8 @@ export class Engine {
                         return;
                     }
                     session.applied = true;
+                    session.ackMs = performance.now() - session.barrier.requestedAt;
+                    session.barrierMs = data.barrierMs;
                     if (!session.waitingPanic && !session.waitingPatch) this.confirmPlaying(session);
                 }
             }
@@ -165,37 +189,42 @@ export class Engine {
         }
     }
 
-    prepareBarrier(type, args, phase) {
+    prepareBarrier(type, args, phase, requestedAt = performance.now()) {
         this.epoch++;
         this.queue.clear();
         const session = this.session;
         session.primed = session.applied = false;
-        const command = session.barrier = {type, args, seq: ++this.seq, epoch: this.epoch};
+        const command = session.barrier = {type, args, requestedAt, seq: ++this.seq, epoch: this.epoch};
         const {gain, context} = session;
-        gain.gain.cancelScheduledValues(context.currentTime);
-        gain.gain.setValueAtTime(0, context.currentTime);
+        if (type === "panic") {
+            gain.gain.cancelScheduledValues(context.currentTime);
+            gain.gain.setValueAtTime(0, context.currentTime);
+        }
         this.report("reset", command);
         this.status(phase);
         return command;
     }
 
-    barrier(type, args, phase) {
+    barrier(type, args, phase, requestedAt = performance.now()) {
         const session = this.session;
         if (!session?.worker) return;
         // Keep Panic latched independently of the latest requested patch.
         if (!session.applied && session.barrier) {
             if (type === "panic") {
-                session.waitingPanic = {type, args, phase};
+                session.waitingPanic = {type, args, phase, requestedAt};
+                const {gain, context} = session;
+                gain.gain.cancelScheduledValues(context.currentTime);
+                gain.gain.setValueAtTime(0, context.currentTime);
                 this.queue.clear();
                 this.report("reset", session.barrier);
                 this.status(phase);
             } else {
                 if (session.waitingPatch) this.reject(session.waitingPatch, "Substituído por uma transição mais recente");
-                session.waitingPatch = {type, args, phase};
+                session.waitingPatch = {type, args, phase, requestedAt};
             }
             return;
         }
-        const command = this.prepareBarrier(type, args, phase);
+        const command = this.prepareBarrier(type, args, phase, requestedAt);
         session.worker.postMessage({type: "barrier", command});
         this.watch(session);
         return command.seq;
@@ -212,11 +241,15 @@ export class Engine {
         return this.phase === "Ativo" && this.session?.context.state === "running";
     }
 
-    command(type, ...args) {
+    command(type, ...args) { return this.commandAt(performance.now(), type, ...args); }
+
+    commandAt(timestamp, type, ...args) {
         if (type === "panic") return this.panic();
         if (type === "load") return this.patch(args[0]);
         if (!this.accepting) return;
-        const command = {type, args, seq: ++this.seq, epoch: this.epoch};
+        const enqueuedAt = absoluteNow();
+        const eventAt = Math.min(enqueuedAt, performance.timeOrigin + timestamp);
+        const command = {type, args, seq: ++this.seq, epoch: this.epoch, eventAt, enqueuedAt};
         if (!this.queue.push(command)) {
             if (isRelease(command)) {
                 this.recoveries++;
@@ -243,14 +276,14 @@ export class Engine {
             if (waiting) {
                 if (session.waitingPanic) session.waitingPanic = null;
                 else session.waitingPatch = null;
-                const {type, args, phase} = waiting;
-                this.barrier(type, args, session.context.state === "running" ? phase : "Suspenso");
+                const {type, args, phase, requestedAt} = waiting;
+                this.barrier(type, args, session.context.state === "running" ? phase : "Suspenso", requestedAt);
             }
         }
         if (!session.inFlight && this.accepting && this.queue.pending.length) {
             const commands = this.queue.take();
             session.inFlight = {...commands[0], count: commands.length};
-            session.worker.postMessage({type: "batch", commands});
+            session.worker.postMessage({type: "batch", commands, sentAt: absoluteNow()});
         }
         this.reportQueue();
     }
@@ -275,7 +308,6 @@ export class Engine {
         this.epoch++;
         this.queue.clear();
         this.report("reset");
-        this.status(phase);
         session.node?.disconnect();
         session.node?.port.close();
         const closeWorker = new Promise(resolve => {
@@ -300,6 +332,7 @@ export class Engine {
             this.closing = null;
             this.report("closed");
         });
+        this.status(phase);
         return this.closing;
     }
 }

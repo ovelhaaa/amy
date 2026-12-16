@@ -5,6 +5,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import platform
 from pathlib import Path
 from threading import Thread
 from urllib.parse import urlsplit
@@ -23,14 +24,11 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
-        if path == "/qualification/duration":
-            self.send_response(200)
-            self.end_headers()
-            self.wfile.write(str(self.server.soak).encode("ascii"))
-            return
         if path.startswith("/qualification/"):
             match = {"live.mjs": HERE / "test/live.mjs",
-                     "reference.mjs": HERE / "test/reference.mjs"}
+                     "reference.mjs": HERE / "test/reference.mjs",
+                     "capture.mjs": HERE / "test/capture.mjs",
+                     "response.mjs": HERE / "test/response.mjs"}
             script = match.get(path.split("/")[-1])
             if script and script.is_file():
                 self.send_response(200)
@@ -41,9 +39,24 @@ class Handler(SimpleHTTPRequestHandler):
         super().do_GET()
 
 
+def write_report(path, report):
+    if path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(path.suffix + ".tmp")
+        temporary.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        temporary.replace(path)
+
+
 def run(args):
+    options = {"profile": args.profile, "duration": args.soak, "scenario": args.scenario,
+               "family": args.family, "pressure": args.pressure, "contention": args.contention,
+               "responseCycles": args.response_cycles}
+    report = {"status": "running", "options": options,
+              "environment": {"system": platform.platform(), "processor": platform.processor(),
+                              "logicalCPUs": os.cpu_count(), "headless": True},
+              "limitations": ["Chromium headless and software loopback; physical MIDI and DAC latency unmeasured"]}
+    write_report(args.report, report)
     server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=args.root))
-    server.soak = args.soak
     Thread(target=server.serve_forever, daemon=True).start()
     errors = []
     try:
@@ -63,46 +76,61 @@ def run(args):
             page.goto(url)
             manifest = page.request.get(url + "build.json").json()
             assets = url + manifest["assets"] + "/"
+            report["build"] = {key: manifest[key] for key in ("revision", "romSha256", "wasmSha256", "sourceSha256", "profile", "assets")}
+            report["environment"]["chromium"] = browser.version
             assert page.request.get(assets + "p4my.wasm").headers["content-type"].split(";")[0] == "application/wasm"
             assert manifest["profile"]["patchCount"] == 229
             print("Chromium", browser.version, url, flush=True)
-            if not args.soak_only:
-                verify_ui(page)
+            if not args.soak_only and not args.response_cycles:
+                verify_ui(page, args.profile)
                 if args.reference:
-                    result = continuity(page, args.reference, assets)
+                    result = continuity(page, args.reference, assets, args.profile)
                     worst = max(channel["peakDifference"] for pair in result.values() for channel in pair)
                     print(f"PCM continuity: {len(result)} fixtures, worst difference {worst} LSB", flush=True)
                     args.reference_report.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
             # The qualification script is served locally, while imports come from the deployed artifact.
             if not args.url:
-                page.evaluate("""async assets => {
+                page.evaluate("""async ([assets, options]) => {
                     const {setup} = await import("/qualification/live.mjs");
-                    await setup(assets);
-                }""", assets)
+                    await setup(assets, options);
+                }""", [assets, options])
                 page.locator("#qualification-start").click()
                 page.wait_for_function("window.qualificationDone || window.qualificationError",
-                                       timeout=(args.soak + 45) * 1000)
-                report = page.evaluate("window.qualificationDone || {error: window.qualificationError}")
-                print(json.dumps({"live": report}), flush=True)
-                if args.report:
-                    args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-                assert "error" not in report, report
+                                       timeout=(args.soak + args.response_cycles * 2 + 45) * 1000)
+                report["live"] = page.evaluate("window.qualificationDone || window.qualificationReport")
+                failure = page.evaluate("window.qualificationError")
+                if failure:
+                    raise AssertionError(failure)
             assert not errors, errors
+        report["status"] = "passed"
+    except BaseException as error:
+        report["status"] = "failed"
+        report["error"] = str(error)
+        raise
     finally:
+        write_report(args.report, report)
+        print(json.dumps(report), flush=True)
         server.shutdown()
         server.server_close()
 
 
-def verify_ui(page):
+def verify_ui(page, profile):
     start, stop = page.locator("#start"), page.locator("#stop")
     phase, active = page.locator("#phase"), page.locator("#active")
     page.locator("#family").select_option("1")
     page.locator("#search").fill("BRASS SET")
     expect(page.locator("#patch option")).to_have_count(1)
     page.locator("#patch").select_option("0")
+    profile_select = page.locator("#latency-profile")
+    profile_select.select_option(profile)
     start.click()
     expect(phase).to_have_text("Ativo", timeout=10000)
     expect(page.locator("#patch-state")).to_contain_text("aplicado #0")
+    expect(profile_select).to_be_disabled()
+    expect(page.locator("#audio-metrics")).to_contain_text(profile.capitalize())
+    with page.expect_download() as download:
+        page.locator("#export-performance").click()
+    assert json.loads(download.value.path().read_text(encoding="utf-8"))["config"]["id"] == profile
     page.locator("h1").click()
     page.keyboard.down("a")
     expect(active).to_have_text("1 nota ativa")
@@ -126,6 +154,11 @@ def verify_ui(page):
     verify_midi(page, active, phase)
     stop.click()
     expect(phase).to_have_text("Parado")
+    expect(profile_select).to_be_enabled()
+    page.reload()
+    expect(profile_select).to_have_value(profile)
+    page.locator("#safe-profile").click()
+    expect(profile_select).to_have_value("safe")
 
 
 def verify_midi(page, active, phase):
@@ -175,7 +208,7 @@ def verify_midi(page, active, phase):
     expect(active).to_have_text("0 notas ativas")
 
 
-def continuity(page, reference, assets):
+def continuity(page, reference, assets, profile):
     fixtures = json.loads((HERE / "fixtures.json").read_text())
     module_url = assets + "p4my.wasm"
     page.evaluate("""async ([url, assets]) => {
@@ -186,9 +219,9 @@ def continuity(page, reference, assets):
     result = {}
     for fixture in fixtures:
         pcm = (reference / (fixture["name"] + ".native.s16le")).read_bytes()
-        metrics = page.evaluate("""([fixture, reference]) =>
-            window.reference.compare(window.referenceWasm, window.referenceAssets, fixture, reference)
-        """, [fixture, base64.b64encode(pcm).decode("ascii")])
+        metrics = page.evaluate("""([fixture, reference, profile]) =>
+            window.reference.compare(window.referenceWasm, window.referenceAssets, fixture, reference, profile)
+        """, [fixture, base64.b64encode(pcm).decode("ascii"), profile])
         result[fixture["name"]] = metrics
         for channel in metrics:
             assert channel["peakDifference"] <= 4 and channel["rmsDifference"] <= 0.5, result
@@ -207,5 +240,16 @@ if __name__ == "__main__":
     cli.add_argument("--report", type=Path)
     cli.add_argument("--reference", type=Path)
     cli.add_argument("--reference-report", type=Path, default=Path("build/browser-continuity.json"))
+    cli.add_argument("--profile", choices=("performance", "balanced", "relaxed", "safe"), default="safe")
+    cli.add_argument("--scenario", choices=("basic", "edits", "pressure", "patch", "mixed"), default="mixed")
+    cli.add_argument("--family", choices=("juno", "fm", "both"), default="both")
+    cli.add_argument("--pressure", type=int, default=300)
+    cli.add_argument("--contention", action="store_true")
+    cli.add_argument("--response-cycles", type=int, default=0,
+                     help="PCM response cycles; 35 cycles yield 210 measured events")
     args = cli.parse_args()
+    if args.soak < 0 or not 0 <= args.pressure <= 10000 or not 0 <= args.response_cycles <= 100 or (args.soak_only and not args.soak):
+        cli.error("invalid duration or event pressure")
+    if args.soak and args.response_cycles:
+        cli.error("choose separate soak and response runs")
     run(args)

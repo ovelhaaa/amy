@@ -48,3 +48,9 @@ dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .grid { grid-template-columns: minmax(0, 1fr); }
   .wide { grid-column: auto; }
 }
+
+#fifo { width: 100%; height: 1rem; }
+#fifo::-webkit-meter-bar { background: #1f1c19; border: 1px solid #756759; }
+#fifo::-webkit-meter-optimum-value { background: #b6a897; }
+#audio-recovery { color: #ffb077; }
+details { margin-top: .8rem; }

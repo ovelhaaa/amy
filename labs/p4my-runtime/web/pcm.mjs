@@ -1,7 +1,25 @@
 export const RATE = 48000;
 export const BLOCK = 256;
 export const CHANNELS = 2;
-export const POOL = 8;
+export const DEFAULT_PROFILE = "safe";
+export const PROFILES = Object.freeze(Object.fromEntries(
+    [["performance", 2], ["balanced", 4], ["relaxed", 6], ["safe", 8]].map(([id, blocks]) =>
+        [id, Object.freeze({id, blocks, primeBlocks: blocks, frames: blocks * BLOCK})])
+));
+
+export function pcmProfile(id = DEFAULT_PROFILE) {
+    if (!Object.hasOwn(PROFILES, id)) throw Error("Perfil PCM inválido");
+    return PROFILES[id];
+}
+
+export function sameProfile(config) {
+    const profile = pcmProfile(config?.id);
+    if (config?.blocks !== profile.blocks || config.primeBlocks !== profile.primeBlocks ||
+        config.frames !== profile.frames) throw Error("Configuração PCM divergente");
+    return profile;
+}
+
+export const framesToMs = frames => frames * 1000 / RATE;
 
 export class PcmFifo {
     constructor(capacity, recycle) {
@@ -12,6 +30,8 @@ export class PcmFifo {
         this.count = 0;
         this.offset = 0;
     }
+
+    get frames() { return this.count * BLOCK - this.offset; }
 
     push(block) {
         if (this.count === this.capacity) return false;

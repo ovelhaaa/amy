@@ -16,9 +16,14 @@
   <p id="error" role="alert" hidden></p>
   <div class="grid">
     <section aria-labelledby="audio-title">
-      <h2 id="audio-title">Audio Engine <output id="phase" role="status">Parado</output></h2>
+      <h2 id="audio-title">Audio Performance <output id="phase" role="status">Parado</output></h2>
+      <label>Perfil de latência <select id="latency-profile"></select></label>
       <div class="buttons"><button id="start" class="primary" disabled>Start Audio</button><button id="stop" disabled>Stop Audio</button></div>
-      <dl id="engine-info"></dl>
+      <div class="buttons"><button id="safe-profile">Usar Safe</button><button id="export-performance" disabled>Exportar JSON</button></div>
+      <label>Ocupação do FIFO <meter id="fifo" min="0" max="1" value="0"></meter></label>
+      <p id="audio-recovery" role="status" hidden></p>
+      <dl id="audio-metrics"></dl>
+      <details><summary>Build e runtime</summary><dl id="engine-info"></dl></details>
     </section>
     <section aria-labelledby="factory-title">
       <h2 id="factory-title">Factory Library</h2>

@@ -1,8 +1,12 @@
 import {ABI, Runtime} from "./runtime.mjs";
-import {BLOCK, POOL, RATE} from "./pcm.mjs";
+import {BLOCK, RATE, sameProfile} from "./pcm.mjs";
+import {absoluteNow, Samples} from "./timing.mjs";
 import {BATCH, valid} from "./protocol.mjs";
 
-let runtime, pcmPort;
+let runtime, pcmPort, profile;
+const dispatch = new Samples(), queue = new Samples(), workerDelivery = new Samples();
+const applyLatency = new Samples(), appliedToRender = new Samples();
+let waitingToRender = [];
 let epoch = 0, sequence = 0, lastCommand = 0, blocks = 0, rejected = 0, stopped = false;
 let sumMs = 0, maxMs = 0, loadMaxMs = 0;
 const histogram = new Uint32Array(201); // 0.05 ms buckets, final bucket >= 10 ms.
@@ -29,11 +33,16 @@ function render(packet) {
     histogram[Math.min(histogram.length - 1, Math.floor(elapsed * 20))]++;
     packet.epoch = epoch;
     packet.sequence = sequence++;
+    packet.sentAt = absoluteNow();
+    for (const applied of waitingToRender) appliedToRender.add(packet.sentAt - applied);
+    waitingToRender.length = 0;
     pcmPort.postMessage(packet, [packet.pcm.buffer]);
     if (blocks % 32 === 0) {
         send("state", {epoch, state: runtime.state(), timing: {blocks, mean: sumMs / blocks,
             p95: percentile(0.95), p99: percentile(0.99), max: maxMs, loadMax: loadMaxMs},
-            rejected, memory: runtime.w.memory.buffer.byteLength});
+            flow: {dispatch: dispatch.snapshot(), queue: queue.snapshot(), workerDelivery: workerDelivery.snapshot(),
+                apply: applyLatency.snapshot(), appliedToRender: appliedToRender.snapshot()},
+            renderedFrames: blocks * BLOCK, rejected, memory: runtime.w.memory.buffer.byteLength});
     }
 }
 
@@ -44,7 +53,7 @@ function fail(error) {
     pcmPort?.close();
 }
 
-function apply(cmd) {
+function apply(cmd, received, sentAt) {
     if (!valid(cmd) || cmd.epoch !== epoch || cmd.seq <= lastCommand) {
         rejected++;
         return {seq: cmd?.seq, epoch: cmd?.epoch, status: "Geração ou comando inválido"};
@@ -52,6 +61,15 @@ function apply(cmd) {
     lastCommand = cmd.seq;
     const start = performance.now();
     const status = runtime.command(cmd);
+    if (Number.isFinite(cmd.enqueuedAt)) {
+        dispatch.add(cmd.enqueuedAt - cmd.eventAt);
+        queue.add(sentAt - cmd.enqueuedAt);
+        workerDelivery.add(received - sentAt);
+        const appliedAt = absoluteNow();
+        applyLatency.add(appliedAt - cmd.eventAt);
+        // Bound per-block sampling even during command bursts.
+        if (!status && waitingToRender.length < BATCH) waitingToRender.push(appliedAt);
+    }
     if (cmd.type === "load") loadMaxMs = Math.max(loadMaxMs, performance.now() - start);
     if (status) rejected++;
     if (status === 4 || status === 5) throw Error(`P4my ${cmd.type} (${status})`);
@@ -66,10 +84,12 @@ function reset(cmd) {
     }
     epoch = cmd.epoch;
     sequence = 0;
-    pcmPort.postMessage({type: "reset", epoch});
+    waitingToRender.length = 0;
+    const started = performance.now();
+    pcmPort.postMessage({type: "reset", epoch, transition: cmd.type});
     if (cmd.type !== "panic") runtime.check(runtime.command({type: "panic", args: []}), "panic");
     const result = apply(cmd);
-    send("ack", {results: [result], epoch, state: runtime.state()});
+    send("ack", {results: [result], epoch, state: runtime.state(), barrierMs: performance.now() - started});
 }
 
 onmessage = ({data}) => {
@@ -80,6 +100,7 @@ onmessage = ({data}) => {
             if (runtime) runtime.end();
             send("closed");
         } else if (data.type === "init" && !runtime && !stopped) {
+            profile = sameProfile(data.profile);
             runtime = new Runtime(data.module);
             const {sampleRateHz, blockFrames, channels} = runtime.profile;
             if (sampleRateHz !== RATE || blockFrames !== BLOCK || channels !== 2 || data.manifest.abi !== ABI)
@@ -94,11 +115,12 @@ onmessage = ({data}) => {
                 try { render(packet); } catch (error) { fail(error); }
             };
             reset(data.command);
-            for (let i = 0; i < POOL; i++) render({pcm: new Int16Array(BLOCK * 2)});
+            for (let i = 0; i < profile.blocks; i++) render({pcm: new Int16Array(BLOCK * 2)});
         } else if (!stopped && runtime) {
             if (data.type === "barrier") reset(data.command);
             if (data.type === "batch" && data.commands.length <= BATCH) {
-                const results = data.commands.map(apply);
+                const received = absoluteNow();
+                const results = data.commands.map(cmd => apply(cmd, received, data.sentAt));
                 send("ack", {results, batch: true, epoch, state: runtime.state()});
             }
         }

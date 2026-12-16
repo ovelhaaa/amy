@@ -12,6 +12,11 @@ on:
       - 'shared/smk_protocol/**'
       - '.github/workflows/p4my-runtime.yml'
   workflow_dispatch:
+    inputs:
+      full_profiles:
+        description: Run 210 digital response events and 305 seconds of load per profile
+        type: boolean
+        default: false
 
 concurrency:
   group: p4my-runtime-${{ github.event.pull_request.number || github.ref }}
@@ -57,10 +62,16 @@ jobs:
           export CHROMIUM="$(command -v google-chrome)"
           ref=$(node -p 'require("./build/p4my-results/current.json").id')
           node labs/p4my-runtime/stage.mjs build/p4my-wasm/p4my_browser.wasm build/site/amy/p4my-runtime
-          python labs/p4my-runtime/browser_test.py build/site --reference "build/p4my-results/runs/$ref" \
-            --reference-report build/p4my-results/browser-continuity.json --report build/p4my-results/browser-live.json
+          python labs/p4my-runtime/benchmark.py build/site build/p4my-results/browser-smoke \
+            --reference "build/p4my-results/runs/$ref"
           python labs/p4my-runtime/browser_test.py build/site --soak 305 --soak-only \
-            --report build/p4my-results/browser-soak.json
+            --profile safe --report build/p4my-results/browser-soak.json
+      - name: Measure all profiles under sustained load
+        if: inputs.full_profiles
+        run: |
+          export CHROMIUM="$(command -v google-chrome)"
+          python labs/p4my-runtime/benchmark.py build/site build/p4my-results/browser-full \
+            --duration 305 --response-cycles 35 --contention
       - uses: actions/upload-artifact@v4
         if: always()
         with:

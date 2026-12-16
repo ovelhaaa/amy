@@ -1,31 +1,46 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {BLOCK, POOL, PcmFifo} from "../web/pcm.mjs";
+import {BLOCK, PROFILES, pcmProfile, sameProfile, PcmFifo} from "../web/pcm.mjs";
 import {BATCH, CAPACITY, CommandQueue, valid} from "../web/protocol.mjs";
+import {Samples} from "../web/timing.mjs";
 import {Engine} from "../web/engine.mjs";
 import {midi, Performance} from "../web/performance.mjs";
 
-test("FIFO converts signed PCM exactly across arbitrary quanta and wraparound", () => {
-    const base = Int16Array.from({length: BLOCK * POOL * 9 * 2}, (_, i) =>
-        i < 2 ? [-32768, 32767][i] : ((i * 73) & 65535) - 32768);
-    for (const quantum of [1, 64, 127, 128, 129, 255, 256, 257, 511, 1024]) {
-        let recycled = 0, fed = 0, consumed = 0;
-        const fifo = new PcmFifo(POOL, () => recycled++);
-        while (consumed < base.length / 2) {
-            while (fifo.count < POOL && fed < base.length) {
-                assert(fifo.push({pcm: base.subarray(fed, fed + BLOCK * 2)}));
-                fed += BLOCK * 2;
+for (const profile of Object.values(PROFILES)) {
+    test(`FIFO ${profile.id} converts PCM exactly across arbitrary quanta and wraparound`, () => {
+        const POOL = profile.blocks;
+        const base = Int16Array.from({length: BLOCK * POOL * 9 * 2}, (_, i) =>
+            i < 2 ? [-32768, 32767][i] : ((i * 73) & 65535) - 32768);
+        for (const quantum of [1, 64, 127, 128, 129, 255, 256, 257, 511, 1024]) {
+            let recycled = 0, fed = 0, consumed = 0;
+            const fifo = new PcmFifo(POOL, () => recycled++);
+            while (consumed < base.length / 2) {
+                while (fifo.count < POOL && fed < base.length) {
+                    assert(fifo.push({pcm: base.subarray(fed, fed + BLOCK * 2)}));
+                    fed += BLOCK * 2;
+                }
+                const left = new Float32Array(quantum), right = new Float32Array(quantum);
+                const available = fifo.frames;
+                const frames = fifo.read(left, right);
+                assert.equal(frames, Math.min(quantum, available));
+                for (let i = 0; i < frames; i++, consumed++) {
+                    assert.equal(left[i], base[2 * consumed] / 32768);
+                    assert.equal(right[i], base[2 * consumed + 1] / 32768);
+                }
             }
-            const left = new Float32Array(quantum), right = new Float32Array(quantum);
-            const frames = fifo.read(left, right);
-            assert.equal(frames, Math.min(quantum, base.length / 2 - consumed));
-            for (let i = 0; i < frames; i++, consumed++) {
-                assert.equal(left[i], base[2 * consumed] / 32768);
-                assert.equal(right[i], base[2 * consumed + 1] / 32768);
-            }
+            assert.equal(recycled, POOL * 9);
+            assert.equal(fifo.count, 0);
         }
-        assert.equal(recycled, POOL * 9);
-        assert.equal(fifo.count, 0);
+    });
+
+}
+
+test("profile negotiation validates capacities and defaults to Safe", () => {
+    assert.equal(pcmProfile().id, "safe");
+    assert.throws(() => pcmProfile("constructor"));
+    for (const profile of Object.values(PROFILES)) {
+        assert.equal(sameProfile({...profile}), profile);
+        assert.throws(() => sameProfile({...profile, blocks: 9}));
     }
 });
 
@@ -37,7 +52,8 @@ test("worklet counts underrun/rebuffer, clears generation, and fails silent on o
     };
     globalThis.registerProcessor = () => {};
     const {P4myOutput} = await import("../web/worklet.mjs");
-    const out = new P4myOutput();
+    const POOL = pcmProfile().blocks;
+    const out = new P4myOutput({processorOptions: {profile: pcmProfile()}});
     const recycled = [];
     out.pcmPort = {postMessage: packet => recycled.push(packet)};
     const reset = epoch => out.receive({type: "reset", epoch});
@@ -177,3 +193,45 @@ function mockEngine(messages) {
 function acknowledge(engine, {seq, epoch}, batch = false) {
     engine.receive({type: "ack", batch, epoch, results: [{seq, epoch, status: 0}]});
 }
+
+test("timing ignores unavailable or negative clock samples", () => {
+    const samples = new Samples();
+    samples.add(NaN);
+    samples.add(-1);
+    assert.equal(samples.snapshot(), null);
+    for (const value of [0, 2, 4]) samples.add(value);
+    assert.deepEqual(samples.snapshot(), {count: 3, mean: 2, min: 0, max: 4});
+});
+
+test("a patch reset discards old PCM and ramps the last sample to silence", async () => {
+    const {P4myOutput} = await import("../web/worklet.mjs");
+    const profile = pcmProfile("performance");
+    const out = new P4myOutput({processorOptions: {profile}});
+    out.pcmPort = {postMessage() {}};
+    const push = (epoch, sequence, value) => out.receive({epoch, sequence, pcm: new Int16Array(BLOCK * 2).fill(value)});
+    const render = () => {
+        const stereo = [new Float32Array(128), new Float32Array(128)];
+        out.process([], [stereo]);
+        return stereo[0];
+    };
+    out.receive({type: "reset", epoch: 1});
+    push(1, 0, 8192);
+    assert.equal(render()[0], 0);
+    push(1, 1, 8192);
+    assert.equal(render()[127], .25);
+    out.receive({type: "reset", epoch: 2, transition: "load"});
+    assert.equal(out.fifo.frames, 0);
+    push(1, 2, 8192);
+    assert.equal(out.fifo.frames, 0);
+    const fade = render();
+    assert(fade[0] < .25 && fade[0] > .24);
+    assert.equal(fade[95], 0);
+    assert.equal(fade[127], 0);
+    assert.equal(out.stats.underruns, 0);
+    push(2, 0, -8192);
+    push(2, 1, -8192);
+    const attack = render();
+    assert(attack[0] < 0 && attack[0] > -.01);
+    assert.equal(attack[127], -.25);
+    assert.equal(out.stats.maxBuffered, profile.frames);
+});

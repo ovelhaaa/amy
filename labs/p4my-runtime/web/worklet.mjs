@@ -1,22 +1,32 @@
-import {BLOCK, POOL, PcmFifo, RATE} from "./pcm.mjs";
+import {BLOCK, PcmFifo, RATE, sameProfile, pcmProfile} from "./pcm.mjs";
+
+const FADE_FRAMES = 96;
 
 export class P4myOutput extends AudioWorkletProcessor {
-    constructor() {
+    constructor({processorOptions} = {}) {
         super();
         if (sampleRate !== RATE) throw Error("P4my requer 48000 Hz");
         this.transfer = [null];
-        this.fifo = new PcmFifo(POOL, packet => this.recycle(packet));
+        this.profile = processorOptions ? sameProfile(processorOptions.profile) : pcmProfile();
+        this.fifo = new PcmFifo(this.profile.blocks, packet => this.recycle(packet));
         this.epoch = 0;
         this.next = 0;
         this.ready = false;
         this.halted = false;
         this.started = false;
-        this.stats = {type: "metrics", underruns: 0, missingFrames: 0, overruns: 0,
+        this.frame = 0;
+        this.lastL = this.lastR = this.tailL = this.tailR = 0;
+        this.fadeOut = this.fadeIn = 0;
+        this.delivery = {frame: 0, sentAt: 0};
+        this.previousDelivery = null;
+        this.stats = {epoch: 0, minBuffered: Infinity, maxBuffered: 0, occupancyTotal: 0, occupancySamples: 0, jitterSamples: 0,
+            jitterTotal: 0, jitterMax: 0, delivery: null, type: "metrics", underruns: 0, missingFrames: 0, overruns: 0,
             frames: 0, rebufferFrames: 0, quantum: 0, buffered: 0, peakL: 0, peakR: 0};
         this.reportAt = RATE / 5;
         this.peakL = 0;
         this.peakR = 0;
-        this.readyMessage = {type: "playing", epoch: 0};
+        this.readyMessage = {type: "playing", epoch: 0, frame: 0, resetFrame: 0,
+            invalidatedFrames: 0, fadeFrames: 0};
         this.port.onmessage = ({data}) => {
             if (data.type === "connect" && !this.pcmPort) {
                 this.pcmPort = data.port;
@@ -39,8 +49,18 @@ export class P4myOutput extends AudioWorkletProcessor {
 
     receive(packet) {
         if (packet.type === "reset") {
+            this.readyMessage.invalidatedFrames = this.fifo.frames;
+            this.readyMessage.resetFrame = this.frame;
             this.fifo.reset();
-            this.epoch = packet.epoch;
+            this.epoch = this.stats.epoch = packet.epoch;
+            this.previousDelivery = this.stats.delivery = null;
+            const patch = packet.transition === "load";
+            this.fadeIn = patch ? FADE_FRAMES : 0;
+            this.readyMessage.fadeFrames = this.fadeIn;
+            this.fadeOut = patch && (this.lastL || this.lastR) ? FADE_FRAMES : 0;
+            this.tailL = this.lastL;
+            this.tailR = this.lastR;
+            this.lastL = this.lastR = 0;
             this.next = 0;
             this.ready = false;
             this.started = false;
@@ -59,9 +79,28 @@ export class P4myOutput extends AudioWorkletProcessor {
             this.recycle(packet);
             this.port.postMessage(this.stats);
             this.halt("FIFO PCM excedido");
-        } else if (this.fifo.count === POOL) {
-            this.ready = true;
-            this.stats.rebufferFrames = 0;
+        } else {
+            const stats = this.stats;
+            if (this.fifo.count >= this.profile.primeBlocks) {
+                this.ready = true;
+                stats.rebufferFrames = 0;
+            }
+            if (this.ready) stats.maxBuffered = Math.max(stats.maxBuffered, this.fifo.frames);
+            if (Number.isFinite(packet.sentAt)) {
+                // Frame clock is quantized to render quanta. Exclude the priming burst.
+                if (this.started && this.previousDelivery !== null) {
+                    const deviation = Math.abs(this.frame - this.previousDelivery - BLOCK);
+                    stats.jitterTotal += deviation;
+                    stats.jitterSamples++;
+                    stats.jitterMax = Math.max(stats.jitterMax, deviation);
+                }
+                this.previousDelivery = this.started ? this.frame : null;
+                if (packet.sequence % 32 === 0) {
+                    this.delivery.frame = this.frame;
+                    this.delivery.sentAt = packet.sentAt;
+                    stats.delivery = this.delivery;
+                }
+            }
         }
     }
 
@@ -74,8 +113,15 @@ export class P4myOutput extends AudioWorkletProcessor {
             return true;
         }
         const stats = this.stats;
+        if (typeof currentFrame === "number") this.frame = currentFrame;
         stats.quantum = left.length;
         const count = this.ready ? this.fifo.read(left, right) : 0;
+        if (this.ready) {
+            const buffered = this.fifo.frames;
+            stats.minBuffered = Math.min(stats.minBuffered, buffered);
+            stats.occupancyTotal += buffered;
+            stats.occupancySamples++;
+        }
         if (this.ready && count < left.length) {
             stats.underruns++;
             this.ready = false; // Re-prime after underrun.
@@ -89,9 +135,22 @@ export class P4myOutput extends AudioWorkletProcessor {
         if (count && !this.started) {
             this.started = true;
             this.readyMessage.epoch = this.epoch;
+            this.readyMessage.frame = this.frame;
             this.port.postMessage(this.readyMessage);
         }
         stats.frames += count;
+        for (let i = 0; i < count && this.fadeIn; i++) {
+            const gain = 1 - --this.fadeIn / FADE_FRAMES;
+            left[i] *= gain;
+            right[i] *= gain;
+        }
+        for (let i = 0; i < left.length && this.fadeOut; i++) {
+            const gain = --this.fadeOut / FADE_FRAMES;
+            left[i] += this.tailL * gain;
+            right[i] += this.tailR * gain;
+        }
+        this.lastL = left[left.length - 1];
+        this.lastR = right[right.length - 1];
         for (let i = 0; i < count; i++) {
             this.peakL = Math.max(this.peakL, Math.abs(left[i]));
             this.peakR = Math.max(this.peakR, Math.abs(right[i]));
@@ -99,12 +158,14 @@ export class P4myOutput extends AudioWorkletProcessor {
         this.reportAt -= left.length;
         if (this.reportAt <= 0) {
             this.reportAt += RATE / 5;
-            stats.buffered = this.fifo.count * BLOCK - this.fifo.offset;
+            stats.buffered = this.fifo.frames;
             stats.peakL = this.peakL;
             stats.peakR = this.peakR;
             this.peakL = this.peakR = 0;
             this.port.postMessage(stats);
+            stats.delivery = null;
         }
+        this.frame += left.length;
         return true;
     }
 }

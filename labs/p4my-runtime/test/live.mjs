@@ -9,17 +9,20 @@ async function wait(check, message) {
     throw Error(message);
 }
 
-export async function setup(assets) {
+export async function setup(assets, options = {}) {
+    const {duration = 0, profile = "safe", scenario = "mixed", family = "both", pressure = 300,
+        contention = false, responseCycles = 0} = options;
     const {Engine, loadAssets} = await import(assets + "engine.mjs");
     const {midi} = await import(assets + "performance.mjs");
     const {CAPACITY} = await import(assets + "protocol.mjs");
     const manifest = await loadAssets();
-    const duration = Number(await (await fetch("/qualification/duration")).text());
     const start = Object.assign(document.createElement("button"), {id: "qualification-start", textContent: "Qualification"});
     document.querySelector("header").append(start);
 
     start.onclick = async () => {
-        let state, metrics, timing, result, error, queue;
+        let state, metrics, timing, result, error, queue, background, backgroundURL;
+        const transitions = [];
+        const patchFor = cycle => family === "juno" ? 0 : family === "fm" ? 128 : cycle % 32 === 0 ? 128 : 0;
         const engine = new Engine((type, value) => {
             if (type === "state") state = value;
             if (type === "metrics") metrics = value;
@@ -27,49 +30,96 @@ export async function setup(assets) {
             if (type === "error") error = value;
             if (type === "result") result = value;
             if (type === "queue") queue = value;
+            if (type === "transition") transitions.push(value);
         });
         const active = count => wait(() => state?.active === count, `Expected ${count} active, got ${state?.active}`);
         const playing = () => wait(() => engine.accepting || error, "Audio engine startup timed out")
             .then(() => verify(!error, error));
         try {
-            await engine.start(manifest, duration ? 128 : 0);
+            await engine.start(manifest, duration ? patchFor(0) : 0, profile);
             await playing();
             const session = engine.session;
             const rate = session.context.sampleRate;
             verify(rate === 48000, "Incorrect context rate");
             const command = (...args) => engine.command(...args);
+            if (contention) {
+                // Repeatable background CPU load. Yield between 4 ms bursts.
+                const script = `function burst() {
+                    const end = performance.now() + 4;
+                    while (performance.now() < end) {}
+                    setTimeout(burst, 8);
+                } burst();`;
+                backgroundURL = URL.createObjectURL(new Blob([script], {type: "text/javascript"}));
+                background = new Worker(backgroundURL);
+            }
+            if (responseCycles) {
+                const {measureResponse} = await import("./response.mjs");
+                const response = await measureResponse(engine, assets, responseCycles, playing);
+                const report = {response, metrics, timing, queue, state, config: session.profile, transitions,
+                    sampleRate: rate, baseLatency: session.context.baseLatency, outputLatency: session.context.outputLatency};
+                window.qualificationReport = report;
+                verify(response.misses.length === 0, `Undetected digital responses: ${response.misses.length}`);
+                await engine.stop();
+                window.qualificationDone = report;
+                return;
+            }
             if (duration) {
                 timing = null;
                 const chrono = performance.now();
                 const audioStart = session.context.currentTime;
                 let cycle = 0, sustained = 0;
                 while (performance.now() - chrono < duration * 1000) {
-                    if (cycle % 16 === 0) {
-                        engine.patch(cycle % 32 === 0 ? 128 : 0);
+                    if ((scenario === "mixed" && cycle % 16 === 0) || scenario === "patch") {
+                        engine.patch(patchFor(scenario === "patch" ? cycle * 16 : cycle));
                         await playing();
                     }
+                    command("on", 0, 60, 96);
+                    await active(1);
+                    command("off", 0, 60);
                     for (const note of [48, 52, 55, 59, 60, 64, 67, 72]) command("on", 0, note, 96);
-                    command("echo", 120 + cycle % 11, 0.32, 0.3);
+                    if (scenario !== "basic") command("echo", 120 + cycle % 11, 0.32, 0.3);
                     for (let step = 0; step < 4; step++) {
-                        command("bend", 0, 0, (step - 2) * 640);
-                        if (state.patch === 128) command("edit", 11, 1 + step * .25);
-                        else command("edit", 0, 600 + step * 400);
+                        if (scenario !== "basic") {
+                            command("bend", 0, 0, (step - 2) * 640);
+                            if (state.patch === 128) {
+                                command("edit", 11, 1 + step * .25);
+                                command("edit", 5, 40 + step * 5);
+                            } else command("edit", 0, 600 + step * 400);
+                        }
+                        if (scenario === "mixed" && cycle % 8 === 3 && step === 1) {
+                            command("sustain", 0, 0, 1);
+                            command("off", 0, 72);
+                        }
                         await delay(70);
                     }
                     verify(state.active === 8 && state.oom === 0 && !error, `Playback failure at cycle ${cycle}: ${error || state.active}`);
                     if (metrics?.peakL > 0 && metrics.peakR > 0) sustained++;
-                    command("allOff", 0);
-                    if (cycle % 32 === 4) for (let i = 0; i < 300; i++) command("bend", 0, 0, i);
+                    if (scenario === "patch" || (scenario === "mixed" && cycle % 16 === 7)) {
+                        engine.patch(patchFor((cycle + 1) * 16));
+                        engine.patch(patchFor((cycle + 2) * 16));
+                        await playing();
+                        await active(0);
+                    } else {
+                        command("sustain", 0, 0, 0);
+                        command("allOff", 0);
+                    }
+                    if (scenario === "pressure" || (scenario === "mixed" && cycle % 32 === 4))
+                        for (let i = 0; i < pressure; i++) command("bend", i % 16, 0, i % 8192);
                     await delay(80);
                     cycle++;
                 }
+                const previousMetrics = metrics;
+                await wait(() => metrics !== previousMetrics, "No final audio metrics");
                 const audioSeconds = session.context.currentTime - audioStart;
                 const elapsedSeconds = (performance.now() - chrono) / 1000;
                 const report = {audioSeconds, elapsedSeconds, cycle, sustained, rate, metrics, timing,
-                    queue, state, backendLatency: session.context.baseLatency};
+                    queue, state, config: session.profile, quantum: metrics?.quantum, transitions,
+                    baseLatency: session.context.baseLatency, outputLatency: session.context.outputLatency};
+                window.qualificationReport = report;
                 console.log("Soak result", JSON.stringify(report));
-                verify(audioSeconds >= 300 && sustained >= cycle * .95 && metrics.underruns === 0 && metrics.overruns === 0 &&
-                    timing.memory === manifest.memoryBytes && state.oom === 0 && !error,
+                verify(audioSeconds >= (duration >= 300 ? 300 : duration * .90) && sustained >= cycle * .95 &&
+                    metrics.underruns === 0 && metrics.missingFrames === 0 && metrics.overruns === 0 &&
+                    timing.memory === manifest.memoryBytes && state.oom === 0 && state.clipped === 0 && !error,
                     "Soak stability gate");
                 await engine.stop();
                 window.qualificationDone = report;
@@ -157,7 +207,7 @@ export async function setup(assets) {
                 });
             await releaseAudioDevice();
             error = null;
-            await engine.start(manifest, 128);
+            await engine.start(manifest, 128, profile);
             await playing();
             await active(0);
             const zero = midi(Uint8Array.of(0x90, 60, 0));
@@ -170,8 +220,12 @@ export async function setup(assets) {
             await engine.stop();
             window.qualificationDone = beforeFault;
         } catch (error) {
+            window.qualificationReport ??= {metrics, timing, state, queue, config: engine.session?.profile, transitions};
             await engine.stop();
             window.qualificationError = error.stack;
+        } finally {
+            background?.terminate();
+            if (backgroundURL) URL.revokeObjectURL(backgroundURL);
         }
     };
 }
