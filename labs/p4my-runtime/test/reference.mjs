@@ -5,14 +5,36 @@ export async function compare(module, assets, fixture, encoded, profileId) {
     const runtime = new Runtime(module);
     runtime.begin();
     const samples = [];
+    const preset = new Uint8Array(runtime.profile.v2RecordBytes);
+    const scratch = runtime.bytes.subarray(runtime.address, runtime.address + preset.length);
     let next = 0;
     for (let i = 0; i < fixture.blocks; i++) {
         while (fixture.events[next]?.[0] === i) {
             let [, type, ...args] = fixture.events[next++];
             if (["sustain", "bend"].includes(type)) args = [args[0], 0, args[1]];
-            runtime.check(runtime.command({type, args}), type);
+            if (type === "saveV2") {
+                runtime.check(runtime.w.p4my_save_overrides_v2(runtime.address, preset.length), type);
+                preset.set(scratch);
+            } else if (type === "restoreV2") {
+                scratch.set(preset);
+                runtime.check(runtime.w.p4my_restore_overrides_v2(runtime.address, preset.length), type);
+            } else if (type === "rejectEdit") {
+                const status = runtime.command({type: "edit", args});
+                if (status !== args[2]) throw Error("Unexpected edit status " + status);
+            } else runtime.check(runtime.command({type, args}), type);
         }
         samples.push(runtime.render().slice());
+        const checks = fixture.checks?.filter(check => check[0] === i);
+        if (checks?.length) {
+            const state = runtime.parameterState();
+            for (const [, id, expected, overridden] of checks) {
+                const value = state[runtime.parameterIds.indexOf(id)];
+                if (expected === null ? value !== null :
+                    !value || value.overridden !== Boolean(overridden) ||
+                    Math.abs(value.applied - (expected === "original" ? value.original : expected)) >= 0.001)
+                    throw Error(fixture.name + " unexpected parameter " + id + " at " + i);
+            }
+        }
         const expected = fixture.states.find(state => state[0] === i);
         if (expected) {
             const {patch, active, sustain, oom} = runtime.state();

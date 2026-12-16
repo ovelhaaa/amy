@@ -90,6 +90,11 @@ void amy_profiles_print() {}
 
 #include "clipping_lookup_table.h"
 
+#ifdef AMY_GAIN_DIAGNOSTICS
+extern void amy_gain_probe(unsigned stage, unsigned channel, double sample,
+                           unsigned shaped, unsigned hard, unsigned rail);
+#endif
+
 
 // Set up the queue mutex. The offline Wasm build has a single owner and no workers.
 
@@ -2067,7 +2072,15 @@ AMY_IRAM_ATTR SAMPLE render_osc_wave(uint16_t osc, uint8_t core, SAMPLE* buf) {
         if (synth[osc]->wave != SILENT) {
             // apply filter to osc if set
             if (synth[osc]->filter_type != FILTER_NONE) {
+#ifdef AMY_GAIN_DIAGNOSTICS
+                for (unsigned i = 0; i < AMY_BLOCK_SIZE; ++i)
+                    amy_gain_probe(0, 0, S2F(buf[i]), 0, 0, 0);
+#endif
                 max_val = filter_process(buf, osc, max_val);
+#ifdef AMY_GAIN_DIAGNOSTICS
+                for (unsigned i = 0; i < AMY_BLOCK_SIZE; ++i)
+                    amy_gain_probe(1, 0, S2F(buf[i]), 0, 0, 0);
+#endif
                 // Maybe clear filter state here if we've finshed this osc.
                 if (synth[osc]->status != SYNTH_AUDIBLE) {
                     reset_filter(osc);  // (f)
@@ -2087,7 +2100,15 @@ AMY_IRAM_ATTR SAMPLE render_osc_wave(uint16_t osc, uint8_t core, SAMPLE* buf) {
             max_val = render_envelope(buf, osc);
             // apply filter to osc if set
             if (synth[osc]->filter_type != FILTER_NONE) {
+#ifdef AMY_GAIN_DIAGNOSTICS
+                for (unsigned i = 0; i < AMY_BLOCK_SIZE; ++i)
+                    amy_gain_probe(0, 0, S2F(buf[i]), 0, 0, 0);
+#endif
                 max_val = filter_process(buf, osc, max_val);
+#ifdef AMY_GAIN_DIAGNOSTICS
+                for (unsigned i = 0; i < AMY_BLOCK_SIZE; ++i)
+                    amy_gain_probe(1, 0, S2F(buf[i]), 0, 0, 0);
+#endif
                 // Maybe clear filter state here if we've finshed this osc.
                 if (synth[osc]->status != SYNTH_AUDIBLE) {
                     reset_filter(osc);  // (f)
@@ -2134,6 +2155,10 @@ AMY_IRAM_ATTR void amy_render(uint16_t start, uint16_t end, uint8_t core) {
             uint8_t bus = synth[osc]->bus;
             bzero(per_osc_fb[core][bus], AMY_BLOCK_SIZE * sizeof(SAMPLE));
             SAMPLE max_val = render_osc_wave(osc, core, per_osc_fb[core][bus]);
+#ifdef AMY_GAIN_DIAGNOSTICS
+            for (unsigned i = 0; i < AMY_BLOCK_SIZE; ++i)
+                amy_gain_probe(7, 0, S2F(per_osc_fb[core][bus][i]), 0, 0, 0);
+#endif
             if (synth[osc]->status != SYNTH_AUDIBLE) {
                 reset_modosc(msynth[osc]);  // (g)  This makes a difference, but not clicks
                 reset_osc_state(synth[osc]);
@@ -2274,6 +2299,11 @@ AMY_IRAM_ATTR int16_t * amy_fill_buffer() {
     //if (max_val > 0) {      // NO - see #629
         // apply the eq filters if there is some signal and EQ is non-default.
     for (int bus=0; bus <= amy_global.highest_bus; ++bus) {
+#ifdef AMY_GAIN_DIAGNOSTICS
+        for (unsigned c = 0; c < AMY_NCHANS; ++c)
+            for (unsigned i = 0; i < AMY_BLOCK_SIZE; ++i)
+                amy_gain_probe(2, c, S2F(fbl[0][bus][i + c * AMY_BLOCK_SIZE]), 0, 0, 0);
+#endif
         // Per-bus EQ
         if (amy_global.bus[bus]->eq.eq[0] != F2S(1.0f) || amy_global.bus[bus]->eq.eq[1] != F2S(1.0f) || amy_global.bus[bus]->eq.eq[2] != F2S(1.0f)) {
             parametric_eq_process(bus, fbl[0][bus]);
@@ -2311,6 +2341,11 @@ AMY_IRAM_ATTR int16_t * amy_fill_buffer() {
                 }
             }
         }
+#ifdef AMY_GAIN_DIAGNOSTICS
+        for (unsigned c = 0; c < AMY_NCHANS; ++c)
+            for (unsigned i = 0; i < AMY_BLOCK_SIZE; ++i)
+                amy_gain_probe(3, c, S2F(fbl[0][bus][i + c * AMY_BLOCK_SIZE]), 0, 0, 0);
+#endif
         if(amy_global.config.amy_external_bus_postprocess_hook != NULL) {
             amy_global.config.amy_external_bus_postprocess_hook(bus, fbl[0][bus], AMY_BLOCK_SIZE);
         }
@@ -2366,6 +2401,9 @@ AMY_IRAM_ATTR int16_t * amy_fill_buffer() {
             }
 
             int32_t uintval = S2L(fsample);
+#ifdef AMY_GAIN_DIAGNOSTICS
+            amy_gain_probe(4, c, S2F(fsample), uintval >= FIRST_NONLIN, uintval >= FIRST_HARDCLIP, 0);
+#endif
             if (uintval >= FIRST_NONLIN) {
                 if (uintval >= FIRST_HARDCLIP) {
                     uintval = SAMPLE_MAX;
@@ -2385,6 +2423,9 @@ AMY_IRAM_ATTR int16_t * amy_fill_buffer() {
             } else {
               sample = -uintval;
             }
+#ifdef AMY_GAIN_DIAGNOSTICS
+            amy_gain_probe(5, c, sample / 32768.0, 0, 0, sample == 32767 || sample == -32768);
+#endif
             if(AMY_NCHANS == 1) {
 #ifdef ESP_PLATFORM
                     // esp32's i2s driver has this bug

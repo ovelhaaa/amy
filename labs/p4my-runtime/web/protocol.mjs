@@ -6,7 +6,7 @@ const schema = {
     on: [[0, 15], [0, 127], [0, 127]], off: [[0, 15], [0, 127]],
     sustain: [[0, 15], [0, 0], [0, 1]], bend: [[0, 15], [0, 0], [-8192, 8191]],
     allOff: [[0, 15]], soundOff: [[0, 15]], mod: [[0, 15], [0, 0], [0, 127]],
-    panic: [], load: [[0, 65535]], edit: [[0, 57], null], clear: [[0, 57]],
+    panic: [], load: [[0, 65535]], edit: [[0, 0xffffffff], null], clear: [[0, 0xffffffff]], clearAll: [],
     echo: [null, null, null], state: []
 };
 export function valid(command) {

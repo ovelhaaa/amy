@@ -1,0 +1,2968 @@
+{
+  "milestone": "E2.4",
+  "baseline": "a7d4eb1768171d67f274bf96a311d7df62901bee",
+  "stack": {
+    "midiFix": {
+      "pr": 68,
+      "state": "merged",
+      "includedCommit": "40b38d986feb7cd1225135bfcf9d70c060c6d690"
+    },
+    "e23": {
+      "pr": 69,
+      "stateAtStart": "open",
+      "dependency": "codex/p4my-studio-e2-3"
+    },
+    "e24Draft": 71
+  },
+  "profile": {
+    "sampleRateHz": 48000,
+    "blockFrames": 256,
+    "channels": 2,
+    "voices": 8,
+    "oscillatorsPerVoice": 8,
+    "patchCount": 229,
+    "romCompatibility": 1047982006,
+    "parameterCount": 58,
+    "v2RecordBytes": 160,
+    "romFactoryCount": 256
+  },
+  "contract": {
+    "version": 1,
+    "count": 61,
+    "byFamily": {
+      "juno": 15,
+      "fm": 33,
+      "shared": 13
+    },
+    "byGroup": {
+      "filter": 4,
+      "envelope": 4,
+      "operator": 14,
+      "mixer": 5,
+      "oscillator": 2,
+      "performance": 1,
+      "operator-envelope": 12,
+      "operator-performance": 6,
+      "lfo": 4,
+      "modulation": 5,
+      "topology": 1,
+      "delay": 3
+    }
+  },
+  "pcm": {
+    "nativeWasm": {
+      "juno-envelope": {
+        "native": {
+          "peak": 562,
+          "rms": 112.44041255043366
+        },
+        "wasm": {
+          "peak": 562,
+          "rms": 112.44041255043366
+        },
+        "difference": {
+          "peak": 0,
+          "rms": 0
+        },
+        "envelope": [
+          {
+            "attackMs": 21.333333333333332,
+            "releaseMs": 208
+          },
+          {
+            "attackMs": 21.333333333333332,
+            "releaseMs": 208
+          }
+        ]
+      },
+      "fm-chord": {
+        "native": {
+          "peak": 3828,
+          "rms": 461.5903511718176
+        },
+        "wasm": {
+          "peak": 3828,
+          "rms": 461.5903511718176
+        },
+        "difference": {
+          "peak": 0,
+          "rms": 0
+        }
+      },
+      "fm-retrigger": {
+        "native": {
+          "peak": 787,
+          "rms": 194.9605215251078
+        },
+        "wasm": {
+          "peak": 787,
+          "rms": 194.9605215251078
+        },
+        "difference": {
+          "peak": 0,
+          "rms": 0
+        }
+      },
+      "juno-sustain": {
+        "native": {
+          "peak": 584,
+          "rms": 125.2591798118233
+        },
+        "wasm": {
+          "peak": 584,
+          "rms": 125.2591798118233
+        },
+        "difference": {
+          "peak": 0,
+          "rms": 0
+        }
+      },
+      "fm-panic": {
+        "native": {
+          "peak": 769,
+          "rms": 156.77150426015268
+        },
+        "wasm": {
+          "peak": 769,
+          "rms": 156.77150426015268
+        },
+        "difference": {
+          "peak": 0,
+          "rms": 0
+        }
+      },
+      "juno-cutoff": {
+        "native": {
+          "peak": 562,
+          "rms": 127.46766997448671
+        },
+        "wasm": {
+          "peak": 562,
+          "rms": 127.46766997448671
+        },
+        "difference": {
+          "peak": 0,
+          "rms": 0
+        },
+        "effectDifferenceRms": [
+          92.00959210355462,
+          92.00959210355462
+        ]
+      },
+      "fm-dry": {
+        "native": {
+          "peak": 785,
+          "rms": 146.7641326592797
+        },
+        "wasm": {
+          "peak": 785,
+          "rms": 146.7641326592797
+        },
+        "difference": {
+          "peak": 0,
+          "rms": 0
+        },
+        "envelope": [
+          {
+            "attackMs": 5.333333333333333,
+            "releaseMs": 21.333333333333332
+          },
+          {
+            "attackMs": 5.333333333333333,
+            "releaseMs": 21.333333333333332
+          }
+        ]
+      },
+      "fm-ratio": {
+        "native": {
+          "peak": 785,
+          "rms": 147.31924875506743
+        },
+        "wasm": {
+          "peak": 785,
+          "rms": 147.31924875506743
+        },
+        "difference": {
+          "peak": 0,
+          "rms": 0
+        },
+        "effectDifferenceRms": [
+          158.21142030721109,
+          158.21142030721109
+        ]
+      },
+      "patch-switch": {
+        "native": {
+          "peak": 785,
+          "rms": 171.64011229078884
+        },
+        "wasm": {
+          "peak": 785,
+          "rms": 171.64011229078884
+        },
+        "difference": {
+          "peak": 0,
+          "rms": 0
+        }
+      },
+      "fm-echo": {
+        "native": {
+          "peak": 785,
+          "rms": 159.3042516289304
+        },
+        "wasm": {
+          "peak": 785,
+          "rms": 159.3042516289304
+        },
+        "difference": {
+          "peak": 0,
+          "rms": 0
+        },
+        "effectDifferenceRms": [
+          44.34201434431132,
+          44.34201434431132
+        ]
+      },
+      "juno-contract": {
+        "native": {
+          "peak": 1142,
+          "rms": 214.25639196391745
+        },
+        "wasm": {
+          "peak": 1142,
+          "rms": 214.25639196391745
+        },
+        "difference": {
+          "peak": 0,
+          "rms": 0
+        }
+      },
+      "fm-operators-v2": {
+        "native": {
+          "peak": 753,
+          "rms": 209.66064899746235
+        },
+        "wasm": {
+          "peak": 753,
+          "rms": 209.66064899746235
+        },
+        "difference": {
+          "peak": 0,
+          "rms": 0
+        }
+      },
+      "delay-contract": {
+        "native": {
+          "peak": 691,
+          "rms": 165.0140838469206
+        },
+        "wasm": {
+          "peak": 691,
+          "rms": 165.0140838469206
+        },
+        "difference": {
+          "peak": 0,
+          "rms": 0
+        }
+      }
+    },
+    "chromium": {
+      "juno-envelope": [
+        {
+          "frames": 49152,
+          "peak": 562,
+          "referencePeak": 562,
+          "peakDifference": 0,
+          "rms": 112.44041255043366,
+          "referenceRms": 112.44041255043366,
+          "rmsDifference": 0
+        },
+        {
+          "frames": 49152,
+          "peak": 562,
+          "referencePeak": 562,
+          "peakDifference": 0,
+          "rms": 112.44041255043366,
+          "referenceRms": 112.44041255043366,
+          "rmsDifference": 0
+        }
+      ],
+      "fm-chord": [
+        {
+          "frames": 40960,
+          "peak": 3828,
+          "referencePeak": 3828,
+          "peakDifference": 0,
+          "rms": 461.5903511718176,
+          "referenceRms": 461.5903511718176,
+          "rmsDifference": 0
+        },
+        {
+          "frames": 40960,
+          "peak": 3828,
+          "referencePeak": 3828,
+          "peakDifference": 0,
+          "rms": 461.5903511718176,
+          "referenceRms": 461.5903511718176,
+          "rmsDifference": 0
+        }
+      ],
+      "fm-retrigger": [
+        {
+          "frames": 36864,
+          "peak": 787,
+          "referencePeak": 787,
+          "peakDifference": 0,
+          "rms": 194.9605215251078,
+          "referenceRms": 194.9605215251078,
+          "rmsDifference": 0
+        },
+        {
+          "frames": 36864,
+          "peak": 787,
+          "referencePeak": 787,
+          "peakDifference": 0,
+          "rms": 194.9605215251078,
+          "referenceRms": 194.9605215251078,
+          "rmsDifference": 0
+        }
+      ],
+      "juno-sustain": [
+        {
+          "frames": 45056,
+          "peak": 584,
+          "referencePeak": 584,
+          "peakDifference": 0,
+          "rms": 125.2591798118233,
+          "referenceRms": 125.2591798118233,
+          "rmsDifference": 0
+        },
+        {
+          "frames": 45056,
+          "peak": 584,
+          "referencePeak": 584,
+          "peakDifference": 0,
+          "rms": 125.2591798118233,
+          "referenceRms": 125.2591798118233,
+          "rmsDifference": 0
+        }
+      ],
+      "fm-panic": [
+        {
+          "frames": 43008,
+          "peak": 769,
+          "referencePeak": 769,
+          "peakDifference": 0,
+          "rms": 156.77150426015268,
+          "referenceRms": 156.77150426015268,
+          "rmsDifference": 0
+        },
+        {
+          "frames": 43008,
+          "peak": 769,
+          "referencePeak": 769,
+          "peakDifference": 0,
+          "rms": 156.77150426015268,
+          "referenceRms": 156.77150426015268,
+          "rmsDifference": 0
+        }
+      ],
+      "juno-cutoff": [
+        {
+          "frames": 37888,
+          "peak": 562,
+          "referencePeak": 562,
+          "peakDifference": 0,
+          "rms": 127.46766997448671,
+          "referenceRms": 127.46766997448671,
+          "rmsDifference": 0
+        },
+        {
+          "frames": 37888,
+          "peak": 562,
+          "referencePeak": 562,
+          "peakDifference": 0,
+          "rms": 127.46766997448671,
+          "referenceRms": 127.46766997448671,
+          "rmsDifference": 0
+        }
+      ],
+      "fm-dry": [
+        {
+          "frames": 43008,
+          "peak": 785,
+          "referencePeak": 785,
+          "peakDifference": 0,
+          "rms": 146.7641326592797,
+          "referenceRms": 146.7641326592797,
+          "rmsDifference": 0
+        },
+        {
+          "frames": 43008,
+          "peak": 785,
+          "referencePeak": 785,
+          "peakDifference": 0,
+          "rms": 146.7641326592797,
+          "referenceRms": 146.7641326592797,
+          "rmsDifference": 0
+        }
+      ],
+      "fm-ratio": [
+        {
+          "frames": 43008,
+          "peak": 785,
+          "referencePeak": 785,
+          "peakDifference": 0,
+          "rms": 147.31924875506743,
+          "referenceRms": 147.31924875506743,
+          "rmsDifference": 0
+        },
+        {
+          "frames": 43008,
+          "peak": 785,
+          "referencePeak": 785,
+          "peakDifference": 0,
+          "rms": 147.31924875506743,
+          "referenceRms": 147.31924875506743,
+          "rmsDifference": 0
+        }
+      ],
+      "patch-switch": [
+        {
+          "frames": 45056,
+          "peak": 785,
+          "referencePeak": 785,
+          "peakDifference": 0,
+          "rms": 171.64011229078884,
+          "referenceRms": 171.64011229078884,
+          "rmsDifference": 0
+        },
+        {
+          "frames": 45056,
+          "peak": 785,
+          "referencePeak": 785,
+          "peakDifference": 0,
+          "rms": 171.64011229078884,
+          "referenceRms": 171.64011229078884,
+          "rmsDifference": 0
+        }
+      ],
+      "fm-echo": [
+        {
+          "frames": 43008,
+          "peak": 785,
+          "referencePeak": 785,
+          "peakDifference": 0,
+          "rms": 159.3042516289304,
+          "referenceRms": 159.3042516289304,
+          "rmsDifference": 0
+        },
+        {
+          "frames": 43008,
+          "peak": 785,
+          "referencePeak": 785,
+          "peakDifference": 0,
+          "rms": 159.3042516289304,
+          "referenceRms": 159.3042516289304,
+          "rmsDifference": 0
+        }
+      ],
+      "juno-contract": [
+        {
+          "frames": 30720,
+          "peak": 1142,
+          "referencePeak": 1142,
+          "peakDifference": 0,
+          "rms": 214.25639196391745,
+          "referenceRms": 214.25639196391745,
+          "rmsDifference": 0
+        },
+        {
+          "frames": 30720,
+          "peak": 1142,
+          "referencePeak": 1142,
+          "peakDifference": 0,
+          "rms": 214.25639196391745,
+          "referenceRms": 214.25639196391745,
+          "rmsDifference": 0
+        }
+      ],
+      "fm-operators-v2": [
+        {
+          "frames": 32768,
+          "peak": 753,
+          "referencePeak": 753,
+          "peakDifference": 0,
+          "rms": 209.66064899746235,
+          "referenceRms": 209.66064899746235,
+          "rmsDifference": 0
+        },
+        {
+          "frames": 32768,
+          "peak": 753,
+          "referencePeak": 753,
+          "peakDifference": 0,
+          "rms": 209.66064899746235,
+          "referenceRms": 209.66064899746235,
+          "rmsDifference": 0
+        }
+      ],
+      "delay-contract": [
+        {
+          "frames": 36864,
+          "peak": 691,
+          "referencePeak": 691,
+          "peakDifference": 0,
+          "rms": 165.0140838469206,
+          "referenceRms": 165.0140838469206,
+          "rmsDifference": 0
+        },
+        {
+          "frames": 36864,
+          "peak": 691,
+          "referencePeak": 691,
+          "peakDifference": 0,
+          "rms": 165.0140838469206,
+          "referenceRms": 165.0140838469206,
+          "rmsDifference": 0
+        }
+      ]
+    },
+    "baselineNativeByteEqual": {
+      "juno-envelope": true,
+      "fm-chord": true,
+      "fm-retrigger": true,
+      "juno-sustain": true,
+      "fm-panic": true,
+      "juno-cutoff": true,
+      "fm-dry": true,
+      "fm-ratio": true,
+      "patch-switch": true,
+      "fm-echo": true
+    },
+    "presetVectors": {
+      "juno": {
+        "bytes": 160,
+        "mode": 0,
+        "crc32": 1801166092,
+        "romCompatibility": 1047982006,
+        "nativeToWasm": true,
+        "wasmToNative": true,
+        "badCrcRejected": true,
+        "wrongRomRejected": true
+      },
+      "fm": {
+        "bytes": 160,
+        "mode": 2,
+        "crc32": 3759296863,
+        "romCompatibility": 1047982006,
+        "nativeToWasm": true,
+        "wasmToNative": true,
+        "badCrcRejected": true,
+        "wrongRomRejected": true
+      }
+    },
+    "nativeWasmBuild": "15f29ee2ab77fee5f75c0e6a69a734e1dc06426c"
+  },
+  "gain": {
+    "matrixCases": 609,
+    "catalogCases": 229,
+    "matrixRails": 0,
+    "nonlinearPatches": [
+      35,
+      129,
+      166
+    ],
+    "peakCases": [
+      {
+        "maxActive": 8,
+        "runtimeRails": 0,
+        "oom": 0,
+        "stages": {
+          "preFilter": [
+            {
+              "samples": 0,
+              "peak": 0,
+              "rms": 0,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "postFilter": [
+            {
+              "samples": 0,
+              "peak": 0,
+              "rms": 0,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "voiceSum": [
+            {
+              "samples": 61696,
+              "peak": 9.85233212,
+              "rms": 0.870616836,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            },
+            {
+              "samples": 61696,
+              "peak": 9.85233212,
+              "rms": 0.870616836,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "postEffects": [
+            {
+              "samples": 61696,
+              "peak": 9.85233212,
+              "rms": 0.870616836,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            },
+            {
+              "samples": 61696,
+              "peak": 9.85233212,
+              "rms": 0.870616836,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "prePcm16": [
+            {
+              "samples": 61696,
+              "peak": 0.985232234,
+              "rms": 0.0870616005,
+              "soft": 7,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 0.12922775437442813,
+              "crestDb": 21.07423931037208,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 61696,
+              "peak": 0.985232234,
+              "rms": 0.0870616005,
+              "soft": 7,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 0.12922775437442813,
+              "crestDb": 21.07423931037208,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "amyPcm16": [
+            {
+              "samples": 61696,
+              "peak": 0.976043701,
+              "rms": 0.0870451238,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 0.2106147393246504,
+              "crestDb": 20.99449631474854,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 61696,
+              "peak": 0.976043701,
+              "rms": 0.0870451238,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 0.2106147393246504,
+              "crestDb": 20.99449631474854,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "p4myMasterOut": [
+            {
+              "samples": 61440,
+              "peak": 0.243988037,
+              "rms": 0.0217995267,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 12.252629341443,
+              "crestDb": 20.978429367941676,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 61440,
+              "peak": 0.243988037,
+              "rms": 0.0217995267,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 12.252629341443,
+              "crestDb": 20.978429367941676,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "voiceToMixer": [
+            {
+              "samples": 475136,
+              "peak": 1.69887125,
+              "rms": 0.427250422,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ]
+        },
+        "patch": 166,
+        "velocity": 127,
+        "polyphony": 8,
+        "scenario": "catalog",
+        "blocks": 240
+      },
+      {
+        "maxActive": 8,
+        "runtimeRails": 0,
+        "oom": 0,
+        "stages": {
+          "preFilter": [
+            {
+              "samples": 0,
+              "peak": 0,
+              "rms": 0,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "postFilter": [
+            {
+              "samples": 0,
+              "peak": 0,
+              "rms": 0,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "voiceSum": [
+            {
+              "samples": 61696,
+              "peak": 9.40947819,
+              "rms": 0.773881146,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            },
+            {
+              "samples": 61696,
+              "peak": 9.40947819,
+              "rms": 0.773881146,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "postEffects": [
+            {
+              "samples": 61696,
+              "peak": 9.40947819,
+              "rms": 0.773881146,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            },
+            {
+              "samples": 61696,
+              "peak": 9.40947819,
+              "rms": 0.773881146,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "prePcm16": [
+            {
+              "samples": 61696,
+              "peak": 0.940946937,
+              "rms": 0.0773880185,
+              "soft": 1,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 0.5286973426742171,
+              "crestDb": 21.69782812122004,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 61696,
+              "peak": 0.940946937,
+              "rms": 0.0773880185,
+              "soft": 1,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 0.5286973426742171,
+              "crestDb": 21.69782812122004,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "amyPcm16": [
+            {
+              "samples": 61696,
+              "peak": 0.939880371,
+              "rms": 0.0773796902,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 0.5385484071726209,
+              "crestDb": 21.688911860180966,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 61696,
+              "peak": 0.939880371,
+              "rms": 0.0773796902,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 0.5385484071726209,
+              "crestDb": 21.688911860180966,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "p4myMasterOut": [
+            {
+              "samples": 61440,
+              "peak": 0.234954834,
+              "rms": 0.0193790547,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 12.580312306037962,
+              "crestDb": 21.67303592241892,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 61440,
+              "peak": 0.234954834,
+              "rms": 0.0193790547,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 12.580312306037962,
+              "crestDb": 21.67303592241892,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "voiceToMixer": [
+            {
+              "samples": 263424,
+              "peak": 1.97406948,
+              "rms": 0.409593496,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ]
+        },
+        "patch": 129,
+        "velocity": 127,
+        "polyphony": 8,
+        "scenario": "catalog",
+        "blocks": 240
+      },
+      {
+        "maxActive": 8,
+        "runtimeRails": 0,
+        "oom": 0,
+        "stages": {
+          "preFilter": [
+            {
+              "samples": 268032,
+              "peak": 1.14036286,
+              "rms": 0.827152063,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "postFilter": [
+            {
+              "samples": 268032,
+              "peak": 2.30126095,
+              "rms": 0.586405002,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "voiceSum": [
+            {
+              "samples": 61696,
+              "peak": 9.25427628,
+              "rms": 1.5493854,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            },
+            {
+              "samples": 61696,
+              "peak": 9.25427628,
+              "rms": 1.5493854,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "postEffects": [
+            {
+              "samples": 61696,
+              "peak": 9.25427628,
+              "rms": 1.5493854,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            },
+            {
+              "samples": 61696,
+              "peak": 9.25427628,
+              "rms": 1.5493854,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "prePcm16": [
+            {
+              "samples": 61696,
+              "peak": 0.925426722,
+              "rms": 0.154938359,
+              "soft": 10,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 0.6731592851903065,
+              "crestDb": 15.523661676647492,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 61696,
+              "peak": 0.925426722,
+              "rms": 0.154938359,
+              "soft": 10,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 0.6731592851903065,
+              "crestDb": 15.523661676647492,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "amyPcm16": [
+            {
+              "samples": 61696,
+              "peak": 0.925170898,
+              "rms": 0.154928723,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 0.6755607354255262,
+              "crestDb": 15.521800440184187,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 61696,
+              "peak": 0.925170898,
+              "rms": 0.154928723,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 0.6755607354255262,
+              "crestDb": 15.521800440184187,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "p4myMasterOut": [
+            {
+              "samples": 61440,
+              "peak": 0.231292725,
+              "rms": 0.0388056044,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 12.716760543207942,
+              "crestDb": 15.50535041695601,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 61440,
+              "peak": 0.231292725,
+              "rms": 0.0388056044,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 12.716760543207942,
+              "crestDb": 15.50535041695601,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "voiceToMixer": [
+            {
+              "samples": 1313792,
+              "peak": 2.30126095,
+              "rms": 0.264866897,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ]
+        },
+        "patch": 35,
+        "velocity": 127,
+        "polyphony": 8,
+        "scenario": "catalog",
+        "blocks": 240
+      }
+    ],
+    "fixedSequence": [
+      {
+        "maxActive": 8,
+        "runtimeRails": 0,
+        "oom": 0,
+        "stages": {
+          "preFilter": [
+            {
+              "samples": 2344448,
+              "peak": 0.318227768,
+              "rms": 0.138116824,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "postFilter": [
+            {
+              "samples": 2344448,
+              "peak": 3.80078602,
+              "rms": 0.146694566,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "voiceSum": [
+            {
+              "samples": 590848,
+              "peak": 2.85447931,
+              "rms": 0.383762278,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            },
+            {
+              "samples": 590848,
+              "peak": 2.85447931,
+              "rms": 0.383762278,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "postEffects": [
+            {
+              "samples": 590848,
+              "peak": 2.88392735,
+              "rms": 0.398326974,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            },
+            {
+              "samples": 590848,
+              "peak": 2.88392735,
+              "rms": 0.398326974,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "prePcm16": [
+            {
+              "samples": 590848,
+              "peak": 0.288392425,
+              "rms": 0.039832656,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 10.800323022180134,
+              "crestDb": 17.19489166425221,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 590848,
+              "peak": 0.288392425,
+              "rms": 0.039832656,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 10.800323022180134,
+              "crestDb": 17.19489166425221,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "amyPcm16": [
+            {
+              "samples": 590848,
+              "peak": 0.288391113,
+              "rms": 0.0398215829,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 10.800362537479911,
+              "crestDb": 17.197267079444497,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 590848,
+              "peak": 0.288391113,
+              "rms": 0.0398215829,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 10.800362537479911,
+              "crestDb": 17.197267079444497,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "p4myMasterOut": [
+            {
+              "samples": 589824,
+              "peak": 0.0720825195,
+              "rms": 0.00995483142,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 22.84340083741004,
+              "crestDb": 17.195920965193157,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 589824,
+              "peak": 0.0720825195,
+              "rms": 0.00995483142,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 22.84340083741004,
+              "crestDb": 17.195920965193157,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "voiceToMixer": [
+            {
+              "samples": 12452352,
+              "peak": 3.80078602,
+              "rms": 0.108141075,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ]
+        },
+        "patch": null,
+        "velocity": 48,
+        "polyphony": 8,
+        "scenario": "e23-mixed",
+        "blocks": 2304
+      },
+      {
+        "maxActive": 8,
+        "runtimeRails": 0,
+        "oom": 0,
+        "stages": {
+          "preFilter": [
+            {
+              "samples": 2344448,
+              "peak": 0.636455774,
+              "rms": 0.276238466,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "postFilter": [
+            {
+              "samples": 2344448,
+              "peak": 7.60207462,
+              "rms": 0.293395438,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "voiceSum": [
+            {
+              "samples": 590848,
+              "peak": 5.70963192,
+              "rms": 0.767531698,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            },
+            {
+              "samples": 590848,
+              "peak": 5.70963192,
+              "rms": 0.767531698,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "postEffects": [
+            {
+              "samples": 590848,
+              "peak": 5.76777935,
+              "rms": 0.796661656,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            },
+            {
+              "samples": 590848,
+              "peak": 5.76777935,
+              "rms": 0.796661656,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "prePcm16": [
+            {
+              "samples": 590848,
+              "peak": 0.576777339,
+              "rms": 0.0796660861,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 4.779836218913467,
+              "crestDb": 17.194694154714124,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 590848,
+              "peak": 0.576777339,
+              "rms": 0.0796660861,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 4.779836218913467,
+              "crestDb": 17.194694154714124,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "amyPcm16": [
+            {
+              "samples": 590848,
+              "peak": 0.576751709,
+              "rms": 0.0796550172,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 4.780222198532874,
+              "crestDb": 17.195515086696233,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 590848,
+              "peak": 0.576751709,
+              "rms": 0.0796550172,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 4.780222198532874,
+              "crestDb": 17.195515086696233,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "p4myMasterOut": [
+            {
+              "samples": 589824,
+              "peak": 0.144165039,
+              "rms": 0.0199209977,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 16.822800924130416,
+              "crestDb": 17.19097736926249,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 589824,
+              "peak": 0.144165039,
+              "rms": 0.0199209977,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 16.822800924130416,
+              "crestDb": 17.19097736926249,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "voiceToMixer": [
+            {
+              "samples": 12476928,
+              "peak": 7.60207462,
+              "rms": 0.216073585,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ]
+        },
+        "patch": null,
+        "velocity": 96,
+        "polyphony": 8,
+        "scenario": "e23-mixed",
+        "blocks": 2304
+      }
+    ],
+    "capturedTraceSha256": "f9f19ffed9dbe4530f809639e548a0002af139317591114b443d98da3fac3c92",
+    "replay": {
+      "captured": {
+        "maxActive": 8,
+        "runtimeRails": 1076,
+        "oom": 0,
+        "stages": {
+          "preFilter": [
+            {
+              "samples": 8708864,
+              "peak": 0.638495326,
+              "rms": 0.275491811,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "postFilter": [
+            {
+              "samples": 8708864,
+              "peak": 22.3102665,
+              "rms": 0.361859543,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "voiceSum": [
+            {
+              "samples": 1617920,
+              "peak": 16.4689827,
+              "rms": 0.809297702,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            },
+            {
+              "samples": 1617920,
+              "peak": 16.4689827,
+              "rms": 0.809297702,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "postEffects": [
+            {
+              "samples": 1617920,
+              "peak": 16.3048344,
+              "rms": 0.844964698,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            },
+            {
+              "samples": 1617920,
+              "peak": 16.3048344,
+              "rms": 0.844964698,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "prePcm16": [
+            {
+              "samples": 1617920,
+              "peak": 1.63048208,
+              "rms": 0.0844963883,
+              "soft": 259,
+              "hard": 797,
+              "rails": 0,
+              "hardEvents": 15,
+              "longestHardFrames": 68,
+              "headroomDbfs": -4.246320600099459,
+              "crestDb": 25.709557681437577,
+              "hardPercent": 0.049260779272151896,
+              "longestHardMs": 1.4166666666666667
+            },
+            {
+              "samples": 1617920,
+              "peak": 1.63048208,
+              "rms": 0.0844963883,
+              "soft": 259,
+              "hard": 797,
+              "rails": 0,
+              "hardEvents": 15,
+              "longestHardFrames": 68,
+              "headroomDbfs": -4.246320600099459,
+              "crestDb": 25.709557681437577,
+              "hardPercent": 0.049260779272151896,
+              "longestHardMs": 1.4166666666666667
+            }
+          ],
+          "amyPcm16": [
+            {
+              "samples": 1617920,
+              "peak": 0.999969482,
+              "rms": 0.0822455226,
+              "soft": 0,
+              "hard": 0,
+              "rails": 538,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 0.0002650800248509628,
+              "crestDb": 21.69748962961183,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 1617920,
+              "peak": 0.999969482,
+              "rms": 0.0822455226,
+              "soft": 0,
+              "hard": 0,
+              "rails": 538,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 0.0002650800248509628,
+              "crestDb": 21.69748962961183,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "p4myMasterOut": [
+            {
+              "samples": 1613824,
+              "peak": 0.249969482,
+              "rms": 0.0205764427,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 12.042260195201122,
+              "crestDb": 21.690333901904193,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 1613824,
+              "peak": 0.249969482,
+              "rms": 0.0205764427,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 12.042260195201122,
+              "crestDb": 21.690333901904193,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "voiceToMixer": [
+            {
+              "samples": 42509824,
+              "peak": 22.3102665,
+              "rms": 0.202530786,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ]
+        }
+      },
+      "delay-off": {
+        "maxActive": 8,
+        "runtimeRails": 1082,
+        "oom": 0,
+        "stages": {
+          "preFilter": [
+            {
+              "samples": 8708864,
+              "peak": 0.638495326,
+              "rms": 0.275491811,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "postFilter": [
+            {
+              "samples": 8708864,
+              "peak": 22.3102665,
+              "rms": 0.361859543,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "voiceSum": [
+            {
+              "samples": 1617920,
+              "peak": 16.4689827,
+              "rms": 0.809297702,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            },
+            {
+              "samples": 1617920,
+              "peak": 16.4689827,
+              "rms": 0.809297702,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "postEffects": [
+            {
+              "samples": 1617920,
+              "peak": 16.4689827,
+              "rms": 0.809297702,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            },
+            {
+              "samples": 1617920,
+              "peak": 16.4689827,
+              "rms": 0.809297702,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "prePcm16": [
+            {
+              "samples": 1617920,
+              "peak": 1.64689672,
+              "rms": 0.0809296924,
+              "soft": 261,
+              "hard": 802,
+              "rails": 0,
+              "hardEvents": 15,
+              "longestHardFrames": 68,
+              "headroomDbfs": -4.333327291950048,
+              "crestDb": 26.17116949762588,
+              "hardPercent": 0.04956981803797468,
+              "longestHardMs": 1.4166666666666667
+            },
+            {
+              "samples": 1617920,
+              "peak": 1.64689672,
+              "rms": 0.0809296924,
+              "soft": 261,
+              "hard": 802,
+              "rails": 0,
+              "hardEvents": 15,
+              "longestHardFrames": 68,
+              "headroomDbfs": -4.333327291950048,
+              "crestDb": 26.17116949762588,
+              "hardPercent": 0.04956981803797468,
+              "longestHardMs": 1.4166666666666667
+            }
+          ],
+          "amyPcm16": [
+            {
+              "samples": 1617920,
+              "peak": 0.999969482,
+              "rms": 0.0785253833,
+              "soft": 0,
+              "hard": 0,
+              "rails": 541,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 0.0002650800248509628,
+              "crestDb": 22.099533620686266,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 1617920,
+              "peak": 0.999969482,
+              "rms": 0.0785253833,
+              "soft": 0,
+              "hard": 0,
+              "rails": 541,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 0.0002650800248509628,
+              "crestDb": 22.099533620686266,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "p4myMasterOut": [
+            {
+              "samples": 1613824,
+              "peak": 0.249969482,
+              "rms": 0.019648455,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 12.042260195201122,
+              "crestDb": 22.091171673780494,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 1613824,
+              "peak": 0.249969482,
+              "rms": 0.019648455,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 12.042260195201122,
+              "crestDb": 22.091171673780494,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "voiceToMixer": [
+            {
+              "samples": 42509824,
+              "peak": 22.3102665,
+              "rms": 0.202530786,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ]
+        }
+      },
+      "factory-cutoff": {
+        "maxActive": 8,
+        "runtimeRails": 0,
+        "oom": 0,
+        "stages": {
+          "preFilter": [
+            {
+              "samples": 8708864,
+              "peak": 0.638495326,
+              "rms": 0.275491811,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "postFilter": [
+            {
+              "samples": 8708864,
+              "peak": 8.42391586,
+              "rms": 0.286428834,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "voiceSum": [
+            {
+              "samples": 1617920,
+              "peak": 5.94069386,
+              "rms": 0.713024543,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            },
+            {
+              "samples": 1617920,
+              "peak": 5.94069386,
+              "rms": 0.713024543,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "postEffects": [
+            {
+              "samples": 1617920,
+              "peak": 5.7231636,
+              "rms": 0.742290881,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            },
+            {
+              "samples": 1617920,
+              "peak": 5.7231636,
+              "rms": 0.742290881,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "prePcm16": [
+            {
+              "samples": 1617920,
+              "peak": 0.572315931,
+              "rms": 0.0742290164,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 4.847283297834487,
+              "crestDb": 17.74124258605526,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 1617920,
+              "peak": 0.572315931,
+              "rms": 0.0742290164,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 4.847283297834487,
+              "crestDb": 17.74124258605526,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "amyPcm16": [
+            {
+              "samples": 1617920,
+              "peak": 0.572296143,
+              "rms": 0.074217757,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 4.847583620342137,
+              "crestDb": 17.742259879333236,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 1617920,
+              "peak": 0.572296143,
+              "rms": 0.074217757,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 4.847583620342137,
+              "crestDb": 17.742259879333236,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "p4myMasterOut": [
+            {
+              "samples": 1613824,
+              "peak": 0.143066406,
+              "rms": 0.0185661831,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 16.88924665417175,
+              "crestDb": 17.73630076267496,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 1613824,
+              "peak": 0.143066406,
+              "rms": 0.0185661831,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 16.88924665417175,
+              "crestDb": 17.73630076267496,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "voiceToMixer": [
+            {
+              "samples": 42509824,
+              "peak": 8.42391586,
+              "rms": 0.176069714,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ]
+        }
+      },
+      "no-bend": {
+        "maxActive": 8,
+        "runtimeRails": 1420,
+        "oom": 0,
+        "stages": {
+          "preFilter": [
+            {
+              "samples": 8708864,
+              "peak": 0.638673782,
+              "rms": 0.275520166,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "postFilter": [
+            {
+              "samples": 8708864,
+              "peak": 24.5720005,
+              "rms": 0.397363715,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "voiceSum": [
+            {
+              "samples": 1617920,
+              "peak": 18.14645,
+              "rms": 0.854484013,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            },
+            {
+              "samples": 1617920,
+              "peak": 18.14645,
+              "rms": 0.854484013,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "postEffects": [
+            {
+              "samples": 1617920,
+              "peak": 18.0608788,
+              "rms": 0.895086994,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            },
+            {
+              "samples": 1617920,
+              "peak": 18.0608788,
+              "rms": 0.895086994,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "prePcm16": [
+            {
+              "samples": 1617920,
+              "peak": 1.80608606,
+              "rms": 0.0895086135,
+              "soft": 403,
+              "hard": 1194,
+              "rails": 0,
+              "hardEvents": 22,
+              "longestHardFrames": 73,
+              "headroomDbfs": -5.13476881204841,
+              "crestDb": 26.09747221399298,
+              "hardPercent": 0.07379845727848101,
+              "longestHardMs": 1.5208333333333333
+            },
+            {
+              "samples": 1617920,
+              "peak": 1.80608606,
+              "rms": 0.0895086135,
+              "soft": 403,
+              "hard": 1194,
+              "rails": 0,
+              "hardEvents": 22,
+              "longestHardFrames": 73,
+              "headroomDbfs": -5.13476881204841,
+              "crestDb": 26.09747221399298,
+              "hardPercent": 0.07379845727848101,
+              "longestHardMs": 1.5208333333333333
+            }
+          ],
+          "amyPcm16": [
+            {
+              "samples": 1617920,
+              "peak": 0.999969482,
+              "rms": 0.0855921308,
+              "soft": 0,
+              "hard": 0,
+              "rails": 710,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 0.0002650800248509628,
+              "crestDb": 21.35105815615969,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 1617920,
+              "peak": 0.999969482,
+              "rms": 0.0855921308,
+              "soft": 0,
+              "hard": 0,
+              "rails": 710,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 0.0002650800248509628,
+              "crestDb": 21.35105815615969,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "p4myMasterOut": [
+            {
+              "samples": 1613824,
+              "peak": 0.249969482,
+              "rms": 0.0214148909,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 12.042260195201122,
+              "crestDb": 21.343422481044776,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 1613824,
+              "peak": 0.249969482,
+              "rms": 0.0214148909,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 12.042260195201122,
+              "crestDb": 21.343422481044776,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "voiceToMixer": [
+            {
+              "samples": 42509824,
+              "peak": 24.5720005,
+              "rms": 0.215429701,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ]
+        }
+      },
+      "no-sustain": {
+        "maxActive": 8,
+        "runtimeRails": 1086,
+        "oom": 0,
+        "stages": {
+          "preFilter": [
+            {
+              "samples": 8677120,
+              "peak": 0.638495326,
+              "rms": 0.274737693,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "postFilter": [
+            {
+              "samples": 8677120,
+              "peak": 22.3102665,
+              "rms": 0.361566492,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "voiceSum": [
+            {
+              "samples": 1617920,
+              "peak": 16.3704414,
+              "rms": 0.796479161,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            },
+            {
+              "samples": 1617920,
+              "peak": 16.3704414,
+              "rms": 0.796479161,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "postEffects": [
+            {
+              "samples": 1617920,
+              "peak": 16.3382034,
+              "rms": 0.832257374,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            },
+            {
+              "samples": 1617920,
+              "peak": 16.3382034,
+              "rms": 0.832257374,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ],
+          "prePcm16": [
+            {
+              "samples": 1617920,
+              "peak": 1.63381875,
+              "rms": 0.0832256568,
+              "soft": 261,
+              "hard": 801,
+              "rails": 0,
+              "hardEvents": 15,
+              "longestHardFrames": 68,
+              "headroomDbfs": -4.264077515887394,
+              "crestDb": 25.858932891763843,
+              "hardPercent": 0.049508010284810125,
+              "longestHardMs": 1.4166666666666667
+            },
+            {
+              "samples": 1617920,
+              "peak": 1.63381875,
+              "rms": 0.0832256568,
+              "soft": 261,
+              "hard": 801,
+              "rails": 0,
+              "hardEvents": 15,
+              "longestHardFrames": 68,
+              "headroomDbfs": -4.264077515887394,
+              "crestDb": 25.858932891763843,
+              "hardPercent": 0.049508010284810125,
+              "longestHardMs": 1.4166666666666667
+            }
+          ],
+          "amyPcm16": [
+            {
+              "samples": 1617920,
+              "peak": 0.999969482,
+              "rms": 0.0809350776,
+              "soft": 0,
+              "hard": 0,
+              "rails": 543,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 0.0002650800248509628,
+              "crestDb": 21.83699917094353,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 1617920,
+              "peak": 0.999969482,
+              "rms": 0.0809350776,
+              "soft": 0,
+              "hard": 0,
+              "rails": 543,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 0.0002650800248509628,
+              "crestDb": 21.83699917094353,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "p4myMasterOut": [
+            {
+              "samples": 1613824,
+              "peak": 0.249969482,
+              "rms": 0.0202486389,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 12.042260195201122,
+              "crestDb": 21.829823093870225,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            },
+            {
+              "samples": 1613824,
+              "peak": 0.249969482,
+              "rms": 0.0202486389,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0,
+              "headroomDbfs": 12.042260195201122,
+              "crestDb": 21.829823093870225,
+              "hardPercent": 0.0,
+              "longestHardMs": 0.0
+            }
+          ],
+          "voiceToMixer": [
+            {
+              "samples": 42228224,
+              "peak": 22.3102665,
+              "rms": 0.20251421,
+              "soft": 0,
+              "hard": 0,
+              "rails": 0,
+              "hardEvents": 0,
+              "longestHardFrames": 0
+            }
+          ]
+        }
+      }
+    },
+    "original96": {
+      "status": "failed",
+      "build": {
+        "revision": "e171e0dc1e6a9f52f787980a6b41e74b96561157",
+        "romSha256": "3e76efb6519174663fb81073fa4e8332130489b991b4d3c6825535e1e8516a5e",
+        "wasmSha256": "48ab9de4c7d45c3e32a6d0550e496486604061b69b1ea4392cc158e0518e6b39",
+        "sourceSha256": "da42fafb0ef0e9f7a47f2857cbc62e94cecabadd8b13be3b7fb3958c5e0608d7",
+        "profile": {
+          "sampleRateHz": 48000,
+          "blockFrames": 256,
+          "channels": 2,
+          "voices": 8,
+          "oscillatorsPerVoice": 8,
+          "patchCount": 229,
+          "romCompatibility": 1047982006,
+          "parameterCount": 58,
+          "v2RecordBytes": 160,
+          "romFactoryCount": 256
+        },
+        "assets": "2f131086d46d90090fdb3591ba664bba91766fd0e9b4b9eab3c56da314d0f553"
+      },
+      "options": {
+        "profile": "safe",
+        "duration": 65,
+        "scenario": "mixed",
+        "family": "both",
+        "pressure": 300,
+        "contention": true,
+        "responseCycles": 0,
+        "velocity": 96
+      },
+      "seconds": 65.19466666666666,
+      "cycles": 163,
+      "sustained": 163,
+      "observedPeak": null,
+      "lastWindowPeak": [
+        0.0789794921875,
+        0.0789794921875
+      ],
+      "underruns": 0,
+      "missingFrames": 0,
+      "overruns": 0,
+      "clipped": 2092,
+      "clippingByPatch": null,
+      "oom": 0,
+      "active": 0,
+      "sustain": 0,
+      "renderMs": {
+        "blocks": 12416,
+        "mean": 0.167413015437034,
+        "p95": 0.35000000000000003,
+        "p99": 0.45,
+        "max": 3,
+        "loadMax": 4.300000011920929
+      },
+      "wasmmemoryBytes": 33554432,
+      "queue": {
+        "pending": 0,
+        "dropped": 870,
+        "recoveries": 0
+      }
+    },
+    "e24At96": {
+      "status": "failed",
+      "build": {
+        "revision": "15f29ee2ab77fee5f75c0e6a69a734e1dc06426c",
+        "romSha256": "3e76efb6519174663fb81073fa4e8332130489b991b4d3c6825535e1e8516a5e",
+        "wasmSha256": "e5504a569cb6623b0e380f6853fd685c9b4213924c775308592fec6a4a53f977",
+        "sourceSha256": "5639af1b00a4393bfc4b909d597af52f5c356d8dc3add60c2bad45c0b7ae4d0e",
+        "profile": {
+          "sampleRateHz": 48000,
+          "blockFrames": 256,
+          "channels": 2,
+          "voices": 8,
+          "oscillatorsPerVoice": 8,
+          "patchCount": 229,
+          "romCompatibility": 1047982006,
+          "parameterCount": 58,
+          "v2RecordBytes": 160,
+          "romFactoryCount": 256
+        },
+        "assets": "d34a4bccd961fe4337f96d9064ec61a0a840bdd1301b1c47e24b44d173aa78fc"
+      },
+      "options": {
+        "profile": "safe",
+        "duration": 65,
+        "scenario": "mixed",
+        "family": "both",
+        "pressure": 300,
+        "contention": true,
+        "responseCycles": 0,
+        "velocity": 96
+      },
+      "seconds": 65.38133333333333,
+      "cycles": 162,
+      "sustained": 162,
+      "observedPeak": null,
+      "lastWindowPeak": [
+        0.020843505859375,
+        0.020843505859375
+      ],
+      "underruns": 1,
+      "missingFrames": 3072,
+      "overruns": 0,
+      "clipped": 1762,
+      "clippingByPatch": {
+        "0": 1762
+      },
+      "oom": 0,
+      "active": 0,
+      "sustain": 0,
+      "renderMs": {
+        "blocks": 12448,
+        "mean": 0.1580012854341906,
+        "p95": 0.35000000000000003,
+        "p99": 0.45,
+        "max": 25.19999998807907,
+        "loadMax": 7.899999976158142
+      },
+      "wasmmemoryBytes": 33554432,
+      "queue": {
+        "pending": 0,
+        "dropped": 870,
+        "recoveries": 0
+      }
+    },
+    "capture": {
+      "status": "failed",
+      "build": {
+        "revision": "15f29ee2ab77fee5f75c0e6a69a734e1dc06426c",
+        "romSha256": "3e76efb6519174663fb81073fa4e8332130489b991b4d3c6825535e1e8516a5e",
+        "wasmSha256": "e5504a569cb6623b0e380f6853fd685c9b4213924c775308592fec6a4a53f977",
+        "sourceSha256": "5639af1b00a4393bfc4b909d597af52f5c356d8dc3add60c2bad45c0b7ae4d0e",
+        "profile": {
+          "sampleRateHz": 48000,
+          "blockFrames": 256,
+          "channels": 2,
+          "voices": 8,
+          "oscillatorsPerVoice": 8,
+          "patchCount": 229,
+          "romCompatibility": 1047982006,
+          "parameterCount": 58,
+          "v2RecordBytes": 160,
+          "romFactoryCount": 256
+        },
+        "assets": "9efc294ab52c57002212f1e42fc1140e7508070d1179310d7972e2cc298ecc0c"
+      },
+      "options": {
+        "profile": "safe",
+        "duration": 33,
+        "scenario": "mixed",
+        "family": "both",
+        "pressure": 300,
+        "contention": false,
+        "responseCycles": 0,
+        "velocity": 96,
+        "gainTrace": true
+      },
+      "seconds": 33.19466666666667,
+      "cycles": 80,
+      "sustained": 80,
+      "observedPeak": null,
+      "lastWindowPeak": [
+        0.070465087890625,
+        0.070465087890625
+      ],
+      "underruns": 1,
+      "missingFrames": 256,
+      "overruns": 0,
+      "clipped": 1076,
+      "clippingByPatch": {
+        "0": 1076
+      },
+      "oom": 0,
+      "active": 0,
+      "sustain": 0,
+      "renderMs": {
+        "blocks": 6304,
+        "mean": 0.15937500006429434,
+        "p95": 0.35000000000000003,
+        "p99": 0.4,
+        "max": 46.60000002384186,
+        "loadMax": 23.19999998807907
+      },
+      "wasmmemoryBytes": 33554432,
+      "queue": {
+        "pending": 0,
+        "dropped": 522,
+        "recoveries": 0
+      }
+    }
+  },
+  "safe": {
+    "e23Historical": {
+      "status": "passed",
+      "audioSeconds": 305.20533333333333,
+      "underruns": 0,
+      "missingFrames": 0,
+      "overruns": 0,
+      "clippedSamples": 0,
+      "oom": 0,
+      "renderMs": {
+        "blocks": 58176,
+        "mean": 0.1399477448271397,
+        "p95": 0.35000000000000003,
+        "p99": 0.4,
+        "max": 8.700000047683716,
+        "loadMax": 4.5
+      }
+    },
+    "e24WithoutSyntheticContention": {
+      "status": "failed",
+      "build": {
+        "revision": "2a0e788e3768cf114bd324deed64d5b3af619a96",
+        "romSha256": "3e76efb6519174663fb81073fa4e8332130489b991b4d3c6825535e1e8516a5e",
+        "wasmSha256": "15080487bec08a9d981b485d3bb69e37c2411ca341cddb725fe98100de00740e",
+        "sourceSha256": "316fae53926872f93db93f3210db587ca618e1dff8689f4fd98f211818c7e869",
+        "profile": {
+          "sampleRateHz": 48000,
+          "blockFrames": 256,
+          "channels": 2,
+          "voices": 8,
+          "oscillatorsPerVoice": 8,
+          "patchCount": 229,
+          "romCompatibility": 1047982006,
+          "parameterCount": 58,
+          "v2RecordBytes": 160,
+          "romFactoryCount": 256
+        },
+        "assets": "ab250fad098c68ac6a0a802bc52d1ff661e87020bffdd49dae58a023ce682340"
+      },
+      "options": {
+        "profile": "safe",
+        "duration": 305,
+        "scenario": "mixed",
+        "family": "both",
+        "pressure": 300,
+        "contention": false,
+        "responseCycles": 0,
+        "velocity": 48,
+        "gainTrace": false
+      },
+      "seconds": 305.38666666666666,
+      "cycles": 744,
+      "sustained": 744,
+      "observedPeak": [
+        0.249969482421875,
+        0.249969482421875
+      ],
+      "lastWindowPeak": [
+        0.027008056640625,
+        0.027008056640625
+      ],
+      "underruns": 1,
+      "missingFrames": 512,
+      "overruns": 0,
+      "clipped": 0,
+      "clippingByPatch": {},
+      "oom": 0,
+      "active": 0,
+      "sustain": 0,
+      "renderMs": {
+        "blocks": 58272,
+        "mean": 0.13774540068408836,
+        "p95": 0.35000000000000003,
+        "p99": 0.4,
+        "max": 5.800000011920929,
+        "loadMax": 5
+      },
+      "wasmmemoryBytes": 33554432,
+      "queue": {
+        "pending": 0,
+        "dropped": 4176,
+        "recoveries": 0
+      }
+    },
+    "e24Contention": [
+      {
+        "status": "failed",
+        "build": {
+          "revision": "15f29ee2ab77fee5f75c0e6a69a734e1dc06426c",
+          "romSha256": "3e76efb6519174663fb81073fa4e8332130489b991b4d3c6825535e1e8516a5e",
+          "wasmSha256": "9e35238472f864bfc6505da9ab6747509ade51d5a368587e840d4ec085a570cb",
+          "sourceSha256": "7f287d28a6cb778088d58a9483f8c2f69f9fcd8873db3f993dbc0e9b8f794636",
+          "profile": {
+            "sampleRateHz": 48000,
+            "blockFrames": 256,
+            "channels": 2,
+            "voices": 8,
+            "oscillatorsPerVoice": 8,
+            "patchCount": 229,
+            "romCompatibility": 1047982006,
+            "parameterCount": 58,
+            "v2RecordBytes": 160,
+            "romFactoryCount": 256
+          },
+          "assets": "b97d57e90fcc8b4ac6f2d8cb3778363107c0d513d76468df6a1cee07d4dbdc97"
+        },
+        "options": {
+          "profile": "safe",
+          "duration": 305,
+          "scenario": "mixed",
+          "family": "both",
+          "pressure": 300,
+          "contention": true,
+          "responseCycles": 0,
+          "velocity": 48
+        },
+        "seconds": 305.39733333333334,
+        "cycles": 764,
+        "sustained": 764,
+        "observedPeak": null,
+        "lastWindowPeak": [
+          0.017578125,
+          0.017578125
+        ],
+        "underruns": 3,
+        "missingFrames": 2304,
+        "overruns": 0,
+        "clipped": 0,
+        "clippingByPatch": null,
+        "oom": 0,
+        "active": 0,
+        "sustain": 0,
+        "renderMs": {
+          "blocks": 58304,
+          "mean": 0.16081400936352894,
+          "p95": 0.35000000000000003,
+          "p99": 0.45,
+          "max": 28.099999964237213,
+          "loadMax": 7.200000047683716
+        },
+        "wasmmemoryBytes": 33554432,
+        "queue": {
+          "pending": 0,
+          "dropped": 4176,
+          "recoveries": 0
+        }
+      },
+      {
+        "status": "failed",
+        "build": {
+          "revision": "15f29ee2ab77fee5f75c0e6a69a734e1dc06426c",
+          "romSha256": "3e76efb6519174663fb81073fa4e8332130489b991b4d3c6825535e1e8516a5e",
+          "wasmSha256": "e5504a569cb6623b0e380f6853fd685c9b4213924c775308592fec6a4a53f977",
+          "sourceSha256": "5639af1b00a4393bfc4b909d597af52f5c356d8dc3add60c2bad45c0b7ae4d0e",
+          "profile": {
+            "sampleRateHz": 48000,
+            "blockFrames": 256,
+            "channels": 2,
+            "voices": 8,
+            "oscillatorsPerVoice": 8,
+            "patchCount": 229,
+            "romCompatibility": 1047982006,
+            "parameterCount": 58,
+            "v2RecordBytes": 160,
+            "romFactoryCount": 256
+          },
+          "assets": "d34a4bccd961fe4337f96d9064ec61a0a840bdd1301b1c47e24b44d173aa78fc"
+        },
+        "options": {
+          "profile": "safe",
+          "duration": 305,
+          "scenario": "mixed",
+          "family": "both",
+          "pressure": 300,
+          "contention": true,
+          "responseCycles": 0,
+          "velocity": 48
+        },
+        "seconds": 305.57866666666666,
+        "cycles": 764,
+        "sustained": 764,
+        "observedPeak": null,
+        "lastWindowPeak": [
+          0.01812744140625,
+          0.01812744140625
+        ],
+        "underruns": 1,
+        "missingFrames": 1536,
+        "overruns": 0,
+        "clipped": 0,
+        "clippingByPatch": null,
+        "oom": 0,
+        "active": 0,
+        "sustain": 0,
+        "renderMs": {
+          "blocks": 58336,
+          "mean": 0.14731897978756825,
+          "p95": 0.35000000000000003,
+          "p99": 0.4,
+          "max": 9.699999988079071,
+          "loadMax": 6.300000011920929
+        },
+        "wasmmemoryBytes": 33554432,
+        "queue": {
+          "pending": 0,
+          "dropped": 4176,
+          "recoveries": 0
+        }
+      }
+    ],
+    "sameHostSequence": {
+      "e23": {
+        "status": "passed",
+        "build": {
+          "revision": "666c6e3d34098394c3020958c3835f80ebe6c479",
+          "romSha256": "3e76efb6519174663fb81073fa4e8332130489b991b4d3c6825535e1e8516a5e",
+          "wasmSha256": "2ad1a1eb0c850b49c265e8745aa32559f57bc2c70e1927f8e6f40a9bc20987ed",
+          "sourceSha256": "da42fafb0ef0e9f7a47f2857cbc62e94cecabadd8b13be3b7fb3958c5e0608d7",
+          "profile": {
+            "sampleRateHz": 48000,
+            "blockFrames": 256,
+            "channels": 2,
+            "voices": 8,
+            "oscillatorsPerVoice": 8,
+            "patchCount": 229,
+            "romCompatibility": 1047982006,
+            "parameterCount": 58,
+            "v2RecordBytes": 160,
+            "romFactoryCount": 256
+          },
+          "assets": "7f77754367228f48c7817670ca519fb031ee2c064505e7b64cb2b1c07b6ddefb"
+        },
+        "options": {
+          "profile": "safe",
+          "duration": 305,
+          "scenario": "mixed",
+          "family": "both",
+          "pressure": 300,
+          "contention": false,
+          "responseCycles": 0,
+          "velocity": 48,
+          "gainTrace": false
+        },
+        "seconds": 305.184,
+        "cycles": 744,
+        "sustained": 744,
+        "observedPeak": [
+          0.249969482421875,
+          0.249969482421875
+        ],
+        "lastWindowPeak": [
+          0.02490234375,
+          0.02490234375
+        ],
+        "underruns": 0,
+        "missingFrames": 0,
+        "overruns": 0,
+        "clipped": 0,
+        "clippingByPatch": {},
+        "oom": 0,
+        "active": 0,
+        "sustain": 0,
+        "renderMs": {
+          "blocks": 58144,
+          "mean": 0.14228811236195796,
+          "p95": 0.35000000000000003,
+          "p99": 0.4,
+          "max": 15.099999964237213,
+          "loadMax": 4.600000023841858
+        },
+        "wasmmemoryBytes": 33554432,
+        "queue": {
+          "pending": 0,
+          "dropped": 4176,
+          "recoveries": 0
+        }
+      },
+      "e24": {
+        "status": "failed",
+        "build": {
+          "revision": "2a0e788e3768cf114bd324deed64d5b3af619a96",
+          "romSha256": "3e76efb6519174663fb81073fa4e8332130489b991b4d3c6825535e1e8516a5e",
+          "wasmSha256": "15080487bec08a9d981b485d3bb69e37c2411ca341cddb725fe98100de00740e",
+          "sourceSha256": "316fae53926872f93db93f3210db587ca618e1dff8689f4fd98f211818c7e869",
+          "profile": {
+            "sampleRateHz": 48000,
+            "blockFrames": 256,
+            "channels": 2,
+            "voices": 8,
+            "oscillatorsPerVoice": 8,
+            "patchCount": 229,
+            "romCompatibility": 1047982006,
+            "parameterCount": 58,
+            "v2RecordBytes": 160,
+            "romFactoryCount": 256
+          },
+          "assets": "ab250fad098c68ac6a0a802bc52d1ff661e87020bffdd49dae58a023ce682340"
+        },
+        "options": {
+          "profile": "safe",
+          "duration": 305,
+          "scenario": "mixed",
+          "family": "both",
+          "pressure": 300,
+          "contention": false,
+          "responseCycles": 0,
+          "velocity": 48,
+          "gainTrace": false
+        },
+        "seconds": 305.57866666666666,
+        "cycles": 747,
+        "sustained": 747,
+        "observedPeak": [
+          0.249969482421875,
+          0.249969482421875
+        ],
+        "lastWindowPeak": [
+          0.01153564453125,
+          0.01153564453125
+        ],
+        "underruns": 1,
+        "missingFrames": 512,
+        "overruns": 0,
+        "clipped": 0,
+        "clippingByPatch": {},
+        "oom": 0,
+        "active": 0,
+        "sustain": 0,
+        "renderMs": {
+          "blocks": 58304,
+          "mean": 0.14271405047474328,
+          "p95": 0.35000000000000003,
+          "p99": 0.4,
+          "max": 6.900000035762787,
+          "loadMax": 5.199999988079071
+        },
+        "wasmmemoryBytes": 33554432,
+        "queue": {
+          "pending": 0,
+          "dropped": 4176,
+          "recoveries": 0
+        }
+      }
+    }
+  },
+  "size": {
+    "firmwareRamBytes": 75088,
+    "firmwareRamBaselineBytes": 75088,
+    "firmwareFlashBytes": 1588146,
+    "firmwareFlashBaselineBytes": 1581640,
+    "wasmReservedBytes": 33554432,
+    "wasmFileBytes": 557912,
+    "wasmFileBaselineBytes": 543694
+  },
+  "ci": {
+    "testedHead": "b0fa0695280acabbd40911387acf8fa9e9fb2d8f",
+    "runtimeAndSafe305": {
+      "status": "PASS",
+      "url": "https://github.com/ovelhaaa/amy/actions/runs/49892420114/job/153756667397"
+    },
+    "firmware": {
+      "status": "PASS",
+      "url": "https://github.com/ovelhaaa/amy/actions/runs/49892420114/job/153756667031"
+    },
+    "pagesBuild": {
+      "status": "PASS",
+      "url": "https://github.com/ovelhaaa/amy/actions/runs/49892420297/job/153756668091"
+    }
+  },
+  "tests": {
+    "nativeCTest": "PASS",
+    "nativeWasm": "PASS",
+    "chromiumPCMAndInspector": "PASS",
+    "transportNode": "PASS",
+    "presetV2": "PASS",
+    "studioNodeAndChromium": "PASS",
+    "granularCTestAndWorklet": "PASS",
+    "granularChromium": "PASS",
+    "p4FirmwareAndAudit": "PASS",
+    "pagesAssetsLocal": "PASS",
+    "physicalHardware": "NOT RUN",
+    "safe305": "FAIL",
+    "safeWithContention": "FAIL"
+  },
+  "acceptance": {
+    "canonicalRegistry": "PASS",
+    "stableIds": "PASS",
+    "nativeWasmDescriptorsAndState": "PASS",
+    "editAndReadback": "PASS",
+    "availability": "PASS",
+    "defaultOriginalRequestedApplied": "PASS",
+    "midiOwnership": "PASS",
+    "clippingSource": "PASS",
+    "liveInspector": "PASS",
+    "v2Compatibility": "PASS",
+    "existingBuildsAndTests": "PARTIAL",
+    "performanceNoCriticalRegression": "PARTIAL"
+  }
+}

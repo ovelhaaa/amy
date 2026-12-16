@@ -235,3 +235,74 @@ test("a patch reset discards old PCM and ramps the last sample to silence", asyn
     assert.equal(attack[127], -.25);
     assert.equal(out.stats.maxBuffered, profile.frames);
 });
+test("evicted shared Note On releases all logical owners and can be retried", () => {
+    const engine = mockEngine([]);
+    const play = new Performance((...args) => engine.command(...args));
+    engine.report = (type, result) => { if (type === "result") play.result(result); };
+    assert(play.on("local", 15, 60, 100));
+    assert(play.on("midi", 15, 60, 100));
+    for (let i = 0; i < CAPACITY; i++) engine.command("off", 0, i);
+    assert.equal(play.notes.size, 0);
+    engine.queue.take();
+    assert(play.on("local", 15, 60, 100));
+    assert.equal(engine.queue.pending.at(-1).type, "on");
+});
+
+test("rejected and evicted Sustain On can be retried, and stale results cannot remove new ownership", () => {
+    const engine = mockEngine([]);
+    const play = new Performance((...args) => engine.command(...args));
+    engine.report = (type, result) => { if (type === "result") play.result(result); };
+    for (let i = 0; i < CAPACITY; i++) engine.command("off", 0, i);
+    play.pedal("local", 15, true);
+    assert.equal(play.sustain.size, 0);
+    engine.queue.take();
+    play.pedal("local", 15, true);
+    const old = engine.queue.pending.at(-1);
+    play.pedal("MIDI", 15, true);
+    for (let i = 0; i < BATCH; i++) engine.command("off", 0, i);
+    assert.equal(play.sustain.size, 0);
+    engine.queue.take();
+    play.pedal("local", 15, true);
+    play.result({...old, status: 0});
+    play.result({...old, status: "Rejeitado"});
+    assert.equal(play.sustain.size, 1);
+    play.pedal("local", 15, false);
+    assert.deepEqual(engine.queue.pending.at(-1).args, [15, 0, 0]);
+});
+
+test("MIDI channel release preserves overlapping local keys and pedal", () => {
+    const commands = [];
+    const play = new Performance((...cmd) => commands.push(cmd));
+    play.on("local", 15, 60, 100);
+    play.on("midi:15:60", 15, 60, 100);
+    play.on("midi:15:61", 15, 61, 100);
+    play.pedal("local", 15, true);
+    play.pedal("midi-pedal:15", 15, true);
+    play.channelOff(15, true, owner => owner.startsWith("midi"));
+    assert.deepEqual(commands.at(-1), ["off", 15, 61]);
+    assert(play.notes.has("local"));
+    assert(play.sustain.has("local"));
+    assert(!play.notes.has("midi:15:60"));
+});
+test("runtime rejection clears pending ownership while a confirmed shared note releases once", () => {
+    const messages = [];
+    const engine = mockEngine(messages);
+    const play = new Performance((...args) => engine.command(...args));
+    engine.report = (type, result) => { if (type === "result") play.result(result); };
+    assert(play.on("midi", 15, 60, 100));
+    assert(play.on("local", 15, 60, 100));
+    engine.pump();
+    const first = messages[0].commands[0];
+    engine.receive({type: "ack", batch: true, epoch: first.epoch,
+        results: [{seq: first.seq, epoch: first.epoch, status: 3}]});
+    assert.equal(play.notes.size, 0);
+
+    assert(play.on("midi", 15, 60, 100));
+    assert(play.on("local", 15, 60, 100));
+    engine.pump();
+    acknowledge(engine, messages[1].commands[0], true);
+    play.off("midi");
+    assert.equal(engine.queue.pending.length, 0);
+    play.off("local");
+    assert.deepEqual(engine.queue.pending[0].args, [15, 60]);
+});

@@ -11,7 +11,7 @@ async function wait(check, message) {
 
 export async function setup(assets, options = {}) {
     const {duration = 0, profile = "safe", scenario = "mixed", family = "both", pressure = 300,
-        contention = false, responseCycles = 0, velocity = 56} = options;
+        contention = false, responseCycles = 0, velocity = 56, gainTrace = false} = options;
     const {Engine, loadAssets} = await import(assets + "engine.mjs");
     const {midi} = await import(assets + "performance.mjs");
     const {CAPACITY} = await import(assets + "protocol.mjs");
@@ -22,13 +22,32 @@ export async function setup(assets, options = {}) {
     start.onclick = async () => {
         let state, metrics, timing, result, error, queue, background, backgroundURL;
         const transitions = [];
+        const clippingByPatch = {};
+        let countedClips = 0;
+        const observedPeak = [0, 0];
+        const appliedEvents = [];
         const patchFor = cycle => family === "juno" ? 0 : family === "fm" ? 128 : cycle % 32 === 0 ? 128 : 0;
         const engine = new Engine((type, value) => {
-            if (type === "state") state = value;
-            if (type === "metrics") metrics = value;
+            if (type === "state") {
+                if (value.clipped > countedClips) {
+                    const patch = value.patchRevision !== state?.patchRevision || value.patch !== state?.patch ?
+                        "transition" : value.patch;
+                    clippingByPatch[patch] = (clippingByPatch[patch] ?? 0) + value.clipped - countedClips;
+                }
+                countedClips = value.clipped;
+                state = value;
+            }
+            if (type === "metrics") {
+                metrics = value;
+                observedPeak[0] = Math.max(observedPeak[0], metrics.peakL);
+                observedPeak[1] = Math.max(observedPeak[1], metrics.peakR);
+            }
             if (type === "timing") timing = value;
             if (type === "error") error = value;
-            if (type === "result") result = value;
+            if (type === "result") {
+                if (value.applied) appliedEvents.push(value.applied);
+                result = value;
+            }
             if (type === "queue") queue = value;
             if (type === "transition") transitions.push(value);
         });
@@ -36,7 +55,7 @@ export async function setup(assets, options = {}) {
         const playing = () => wait(() => engine.accepting || error, "Audio engine startup timed out")
             .then(() => verify(!error, error));
         try {
-            await engine.start(manifest, duration ? patchFor(0) : 0, profile);
+            await engine.start(manifest, duration ? patchFor(0) : 0, profile, {trace: gainTrace});
             await playing();
             const session = engine.session;
             const rate = session.context.sampleRate;
@@ -114,9 +133,13 @@ export async function setup(assets, options = {}) {
                 await wait(() => metrics !== previousMetrics, "No final audio metrics");
                 const audioSeconds = session.context.currentTime - audioStart;
                 const elapsedSeconds = (performance.now() - chrono) / 1000;
-                const report = {audioSeconds, elapsedSeconds, cycle, sustained, rate, metrics, timing,
-                    queue, state, config: session.profile, quantum: metrics?.quantum, transitions,
+                const report = {audioSeconds, elapsedSeconds, cycle, sustained, rate, observedPeak, metrics, timing,
+                    queue, state, clippingByPatch, config: session.profile, quantum: metrics?.quantum, transitions,
                     baseLatency: session.context.baseLatency, outputLatency: session.context.outputLatency};
+                if (gainTrace) {
+                    const frames = timing.timing.blocks;
+                    window.gainTrace = {blocks: frames, events: appliedEvents.filter(([block]) => block < frames)};
+                }
                 window.qualificationReport = report;
                 verify(audioSeconds >= (duration >= 300 ? 300 : duration * .90) && sustained >= cycle * .95 &&
                     metrics.underruns === 0 && metrics.missingFrames === 0 && metrics.overruns === 0 &&

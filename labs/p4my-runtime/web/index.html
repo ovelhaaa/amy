@@ -34,10 +34,23 @@
       <div class="buttons"><button id="prev">← Anterior</button><button id="next">Próximo →</button></div>
       <p id="patch-state" role="status">Patch aplicado · —</p>
     </section>
-    <section aria-labelledby="edit-title">
-      <h2 id="edit-title">Sound Edit</h2>
-      <div id="edits"></div>
-      <p id="edit-state" role="status"></p>
+    <section id="parameters" aria-labelledby="edit-title">
+      <h2 id="edit-title">Parameter Inspector</h2>
+      <div class="split">
+        <label>Família <select data-control="family"><option value="">Todas</option><option value="juno">Juno</option><option value="fm">FM</option><option value="shared">Compartilhada</option></select></label>
+        <label>Grupo <select data-control="group"><option value="">Todos</option></select></label>
+      </div>
+      <label>Parâmetro <select data-control="parameter"></select></label>
+      <p data-control="description" class="parameter-description"></p>
+      <output data-control="availability"></output>
+      <div class="split" data-control="editor"></div>
+      <output data-control="readback" aria-live="polite"></output>
+      <div class="buttons">
+        <button data-control="restore" disabled>Original</button>
+        <button data-control="clear" disabled>Limpar overrides do patch</button>
+        <button data-control="exportJson">Exportar parâmetros</button>
+      </div>
+      <p data-control="status" role="status"></p>
     </section>
     <section class="wide" aria-labelledby="play-title">
       <h2 id="play-title">Performance <output id="active">—</output></h2>

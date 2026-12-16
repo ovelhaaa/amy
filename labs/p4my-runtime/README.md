@@ -28,7 +28,7 @@ A interface C está em [api.h](api.h). Códigos e IDs usam inteiros fixos de 32 
 | `profile`, `patch_id`, `patch_family`, `patch_editable` | Disponíveis antes de inicializar. Famílias 0 = FM e 1 = Juno. Índices partem de zero. Consultas de catálogo inválidas retornam -1. |
 | `load` | Materialização verificada pelo runtime. Usa a máscara de preservação padrão do P4my. Trocar de patch invalida notas em andamento. |
 | `event` | Canal 0–15, nota 0–127 e velocidade 0–127. Velocidade 0 equivale a Note Off. Pedal aceita 0 ou 1. Bend aceita −8192 a +8191. Panic é global. |
-| `override`, `effective` | Cutoff Juno em Hz e nível ou ratio do operador FM de índice 1. IDs e domínio são os do sound editor. `effective` lê o estado aplicado pelo editor. |
+| `override`, `effective` | IDs e domínios seguem o contrato do Sound Editor. A API `parameter_*` publica descritores, disponibilidade, valor original e override. `effective` lê o estado aplicado pelo editor. |
 | `echo` | Delay livre com tempo em ms, feedback e mix. Aplica a validação e a transição de delay do runtime. |
 | `render` | Escreve 512 amostras Int16 na memória do chamador. Os 256 frames retornados avançam o relógio de eventos. |
 | `state`, `build_info` | Estado discreto e identidade do build. `build_info` exige runtime ativo e copia JSON terminado em NUL para a memória do chamador. |
@@ -48,7 +48,7 @@ node labs/p4my-runtime/stage.mjs build/p4my-wasm/p4my_browser.wasm build/live-si
 python -m http.server 8080 --bind 127.0.0.1 --directory build/live-site
 ```
 
-Abra [P4my Live Lab](http://localhost:8080/amy/p4my-runtime/) em Chromium. Clique em **Start Audio** e aguarde **Ativo**. Toque pelo teclado virtual ou pelas teclas indicadas, escolha um patch Juno e varra o cutoff durante uma nota. Repita com o patch FM #128 usando ratio ou nível do operador 2 e ajuste os três controles de delay. Confira os valores solicitados e o read-back e use **Original** para restaurar um parâmetro do patch. A leitura de Delay Time acompanha a transição do runtime. **Panic** e Esc limpam notas e sustain. **Stop Audio** encerra a sessão. Start posterior carrega o patch selecionado de fábrica.
+Abra [P4my Live Lab](http://localhost:8080/amy/p4my-runtime/) em Chromium. Clique em **Start Audio** e aguarde **Ativo**. Toque pelo teclado virtual ou pelas teclas indicadas, escolha um patch Juno e selecione Cutoff no Parameter Inspector. Varra o controle durante uma nota. Repita com o patch FM #128 usando ratio ou nível do operador 2. Use o grupo delay para consultar e alterar os três controles de sessão. Confira os valores solicitados e o read-back e use **Original** para restaurar um parâmetro do patch. A leitura de Delay Time acompanha a transição do runtime. **Panic** e Esc limpam notas e sustain. **Stop Audio** encerra a sessão. Start posterior carrega o patch selecionado de fábrica.
 
 Para Web MIDI, conecte o teclado ao computador, clique em **Ativar Web MIDI**, conceda acesso e selecione dispositivo e canal ou Omni. Toque oito notas, solte-as com sustain ativo e desligue sustain. Use pitch bend e observe as mensagens no monitor. Desconecte com uma tecla pressionada e confirme que a indicação de notas cai a zero. Reconecte e toque uma nova nota sem reiniciar a página. O teste físico do SMK25, a latência ponta a ponta e a comparação com o ESP32-P4 ficam pendentes.
 
@@ -65,3 +65,7 @@ python labs/p4my-runtime/benchmark.py build/live-site build/e23-benchmark --resp
 ```
 
 Use `--profile safe` para restringir o ensaio, `--scenario mixed|basic|edits|pressure|patch` e `--family both|fm|juno` para selecionar a carga, `--pressure N` para definir o tamanho da rajada e `--velocity N` para calibrar a margem dos acordes. Defina `CHROMIUM` com o caminho do executável se o Playwright não tiver Chromium instalado. `--reference` aponta para a pasta `runs/<id>` do qualificador Native/WASM para verificar PCM. A matriz escreve `current.json`, um `comparison.json` por execução e relatórios por perfil e cenário. Confira o status da execução atual antes de interpretar os resultados. Para a metodologia de relógios, procedimento com SMK25 e resultados, veja o [relatório E2.3](../../tools/amy-studio/docs/STUDIO_E2_3_REPORT.md).
+
+## Contrato e ganho da E2.4
+
+Veja o [contrato de descoberta e readback](../../tools/amy-studio/docs/PARAMETER_CONTRACT.md), a [cobertura por família](../../tools/amy-studio/docs/PARAMETER_COVERAGE.md) e a [reprodução de saturação](../../tools/amy-studio/docs/GAIN_QUALIFICATION.md).

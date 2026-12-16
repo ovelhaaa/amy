@@ -47,7 +47,7 @@ export class Engine {
         this.report("result", {...command, status: message});
     }
 
-    async start(manifest, patch, profileId) {
+    async start(manifest, patch, profileId, {trace = false} = {}) {
         if (this.session || this.closing) return;
         if (!globalThis.isSecureContext || !globalThis.AudioContext || !globalThis.AudioWorkletNode ||
             !globalThis.WebAssembly || !globalThis.Worker) {
@@ -117,7 +117,7 @@ export class Engine {
             };
             const command = this.prepareBarrier("load", [session.initialPatch], "Iniciando");
             node.port.postMessage({type: "connect", port: channel.port1}, [channel.port1]);
-            worker.postMessage({type: "init", manifest, module, port: channel.port2, command, profile}, [channel.port2]);
+            worker.postMessage({type: "init", manifest, module, port: channel.port2, command, profile, trace}, [channel.port2]);
             this.watch(session);
         } catch (error) {
             if (this.session === session) this.fail(error.message);

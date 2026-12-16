@@ -34,9 +34,29 @@ int patch_index(uint32_t id) {
     return id <= UINT16_MAX ? engine::patchIndex(uint16_t(id)) : -1;
 }
 
-bool exposed(P4myParam p) {
-    return p == P4MY_CUTOFF || p == P4MY_OP_LEVEL_1 || p == P4MY_OP_RATIO_1;
+struct FxParameter {
+    edit::Parameter descriptor;
+    float fx::FxConfig::*member;
+};
+
+constexpr FxParameter fx_parameters[] = {
+    {{P4MY_DELAY_TIME, "fx.delay.time", "Delay time", "Free delay time",
+      edit::ParamFamily::shared, "delay", edit::ParamType::Float, "ms",
+      {fx::kMinDelayMs, fx::kMaxDelayMs}, 0, "linear", "delay", 0, ""}, &fx::FxConfig::delay_time_ms},
+    {{P4MY_DELAY_FEEDBACK, "fx.delay.feedback", "Delay feedback", "Fraction fed back into the delay",
+      edit::ParamFamily::shared, "delay", edit::ParamType::Float, "ratio",
+      {0, fx::kMaxDelayFeedback}, 0, "linear", "block", 0, ""}, &fx::FxConfig::delay_feedback},
+    {{P4MY_DELAY_MIX, "fx.delay.mix", "Delay mix", "Delay level relative to the dry signal",
+      edit::ParamFamily::shared, "delay", edit::ParamType::Float, "ratio",
+      {0, fx::kMaxDelayMix}, 0, "linear", "block", 0, ""}, &fx::FxConfig::delay_mix},
+};
+
+const FxParameter* fx_parameter(P4myParam id) {
+    for (const auto& p : fx_parameters) if (p.descriptor.id == id) return &p;
+    return nullptr;
 }
+
+static_assert(sizeof(P4myParameterState) == 20 && offsetof(P4myParameterState, overridden) == 12);
 
 static_assert(unsigned(P4MY_CUTOFF) == edit::Cutoff &&
               unsigned(P4MY_OP_LEVEL_1) == edit::OpLevel0 + 1 &&
@@ -137,6 +157,7 @@ int32_t p4my_state(P4myState key) {
     case P4MY_CLIPPED: return std::min(state.clipped, uint32_t(INT32_MAX));
     case P4MY_OOM: return std::min(state.oom_count, uint32_t(INT32_MAX));
     case P4MY_GENERATION: return state.generation;
+    case P4MY_PATCH_REVISION: return state.edit.epoch;
     }
     return -1;
 }
@@ -207,23 +228,120 @@ P4myStatus p4my_event(P4myEvent kind, int32_t channel, int32_t note, int32_t val
     return P4MY_OK;
 }
 
-static P4myStatus apply_override(P4myParam parameter, float value, bool clear) {
+uint32_t p4my_parameter_version() { return edit::kParameterContractVersion; }
+
+uint32_t p4my_parameter_count() { return unsigned(edit::Count) + std::size(fx_parameters); }
+
+int32_t p4my_parameter_id(uint32_t index) {
+    if (index < edit::Count) return edit::kParameters[index].id;
+    index -= edit::Count;
+    return index < std::size(fx_parameters) ? int32_t(fx_parameters[index].descriptor.id) : -1;
+}
+
+P4myStatus p4my_parameter_descriptor(P4myParam id, char* json, size_t bytes) {
+    const auto* fx_param = fx_parameter(id);
+    const auto* p = id < edit::Count ? &edit::kParameters[id] : fx_param ? &fx_param->descriptor : nullptr;
+    if (!json || !bytes || !p) return P4MY_ARGUMENT;
+    const char* families[] = {"fm", "juno", "shared"};
+    const char* types[] = {"float", "enum", "boolean"};
+    char default_value[32] = "null";
+    if (fx_param) std::snprintf(default_value, sizeof(default_value), "%.7g", fx::FxConfig{}.*fx_param->member);
+    const int length = std::snprintf(json, bytes,
+        R"({"version":%u,"numericId":%u,"id":"%s","label":"%s","description":"%s","family":"%s",)"
+        R"("group":"%s","type":"%s","unit":"%s","min":%.7g,"max":%.7g,"step":%.7g,"curve":"%s",)"
+        R"("policy":"%s","options":%u,"optionLabels":"%s","default":%s,"scope":"%s","writable":true,"automatable":%s})",
+        p4my_parameter_version(), p->id, p->key, p->label, p->description, families[unsigned(p->family)],
+        p->group, types[unsigned(p->type)], p->unit, p->domain.minimum, p->domain.maximum, p->step, p->curve,
+        p->policy, p->options, p->option_labels, default_value, fx_param ? "session" : "patch",
+        std::strcmp(p->policy, "topology") == 0 ? "false" : "true");
+    return length >= 0 && size_t(length) < bytes ? P4MY_OK : P4MY_CAPACITY;
+}
+
+P4myStatus p4my_parameter_state(P4myParam id, P4myParameterState* out) {
     if (!ready()) return P4MY_STATE;
-    if (!exposed(parameter) || (!clear && !edit::valid(parameter, value))) return P4MY_ARGUMENT;
+    if (!out) return P4MY_ARGUMENT;
+    const auto& state = runtime.snapshot();
+    if (const auto* p = fx_parameter(id)) {
+        const float base = fx::FxConfig{}.*p->member;
+        const float requested = state.fx.config.*p->member;
+        const float applied = id == P4MY_DELAY_TIME ? state.fx.delay_dsp_ms : state.fx.applied.*p->member;
+        *out = {base, applied, requested, requested != base, 0};
+        return P4MY_OK;
+    }
+    if (id >= edit::Count) return P4MY_ARGUMENT;
+    const auto& editor = state.edit;
+    if (!(editor.available & edit::bit(id))) return P4MY_UNAVAILABLE;
+    uint32_t options = edit::kParameters[id].options;
+    if (!(editor.available & edit::bit(edit::Cutoff))) {
+        if (id == edit::LfoDest) options &= ~(1u << 2);
+        if (id == edit::ModDest) options &= ~(1u << 3);
+    }
+    *out = {editor.original[id], editor.applied[id], editor.manual[id], bool(editor.mask & edit::bit(id)), options};
+    return P4MY_OK;
+}
+
+static P4myStatus submit_edit(edit::Request& request) {
     const auto& state = runtime.snapshot();
     const auto& editor = state.edit;
-    if (!(editor.available & edit::bit(parameter))) return P4MY_UNAVAILABLE;
-    edit::Request request;
     request.patch = state.patch_id;
     request.generation = state.generation;
     request.request = editor.request + 1;
-    request.mask = clear ? editor.mask & ~edit::bit(parameter) : editor.mask | edit::bit(parameter);
-    std::copy_n(editor.manual, edit::Count, request.values);
-    request.values[parameter] = value;
+    request.performance_macros = editor.performance_macros;
+    request.performance_routes = editor.performance_routes;
+    request.compare = editor.compare;
+    request.slot = editor.user_slot;
     const auto errors = editor.errors;
     if (!runtime.commands().edits.push(request)) return P4MY_CAPACITY;
     runtime.apply(now_ms());
     return editor.errors == errors && editor.request == request.request ? P4MY_OK : P4MY_ENGINE;
+}
+
+static P4myStatus submit_fx(const fx::FxConfig& config) {
+    const auto& state = runtime.snapshot();
+    fx::FxRequest request;
+    request.config = config;
+    request.generation = state.generation;
+    request.request = state.fx.request + 1;
+    if (!fx::valid(request.config)) return P4MY_ARGUMENT;
+    const auto errors = state.fx.errors;
+    if (!runtime.commands().fx.push(request)) return P4MY_CAPACITY;
+    runtime.apply(now_ms());
+    return state.fx.request == request.request && state.fx.errors == errors ? P4MY_OK : P4MY_ENGINE;
+}
+
+#ifdef AMY_GAIN_DIAGNOSTICS
+P4myStatus p4my_gain_bypass_fx() {
+    auto config = runtime.snapshot().fx.config;
+    config.bypass_all = true;
+    return submit_fx(config);
+}
+#endif
+
+static P4myStatus apply_override(P4myParam parameter, float value, bool clear) {
+    if (!ready()) return P4MY_STATE;
+    if (const auto* p = fx_parameter(parameter)) {
+        auto config = runtime.snapshot().fx.config;
+        config.*p->member = clear ? fx::FxConfig{}.*p->member : value;
+        return submit_fx(config);
+    }
+    if (parameter >= edit::Count || (!clear && !edit::valid(parameter, value))) return P4MY_ARGUMENT;
+    P4myParameterState parameter_state;
+    const auto status = p4my_parameter_state(parameter, &parameter_state);
+    if (status != P4MY_OK) return status;
+    if (!clear && parameter_state.options) {
+        const unsigned choice = unsigned(value - edit::kParameters[parameter].domain.minimum);
+        if (!(parameter_state.options & (uint32_t(1) << choice))) return P4MY_UNAVAILABLE;
+    }
+    const auto& editor = runtime.snapshot().edit;
+    edit::Request request;
+    request.mask = clear ? editor.mask & ~edit::bit(parameter) : editor.mask | edit::bit(parameter);
+    std::copy_n(editor.manual, edit::Count, request.values);
+    // The Juno envelope API stores integer milliseconds.
+    if (parameter == edit::Attack || parameter == edit::Decay || parameter == edit::Release)
+        value = std::floor(value);
+    std::copy_n(editor.macros, 3, request.macros);
+    request.values[parameter] = value;
+    return submit_edit(request);
 }
 
 P4myStatus p4my_override(P4myParam parameter, float value) {
@@ -234,30 +352,61 @@ P4myStatus p4my_clear_override(P4myParam parameter) {
     return apply_override(parameter, 0, true);
 }
 
-P4myStatus p4my_effective(P4myParam parameter, float* value) {
+P4myStatus p4my_clear_overrides() {
     if (!ready()) return P4MY_STATE;
-    if (!value || !exposed(parameter)) return P4MY_ARGUMENT;
+    edit::Request request;
+    std::copy_n(runtime.snapshot().edit.macros, 3, request.macros);
+    return submit_edit(request);
+}
+
+P4myStatus p4my_save_overrides_v2(uint8_t* record, size_t size) {
+    if (!ready()) return P4MY_STATE;
+    if (!record || size != edit::kV2RecordBytes) return P4MY_ARGUMENT;
     const auto& editor = runtime.snapshot().edit;
-    if (!(editor.available & edit::bit(parameter))) return P4MY_UNAVAILABLE;
-    *value = editor.applied[parameter];
+    edit::Preset preset;
+    preset.sequence = 1;
+    preset.patch = editor.patch;
+    preset.family = editor.family;
+    preset.mask = editor.mask;
+    std::strcpy(preset.name, "P4my editor snapshot");
+    std::copy_n(editor.macros, 3, preset.macros);
+    std::copy_n(editor.manual, edit::Count, preset.values);
+    uint8_t encoded[edit::kV2RecordBytes];
+    if (!edit::encodeV2(preset, encoded)) return P4MY_RECORD;
+    std::copy_n(encoded, size, record);
     return P4MY_OK;
+}
+
+P4myStatus p4my_restore_overrides_v2(const uint8_t* record, size_t size) {
+    if (!ready()) return P4MY_STATE;
+    if (!record || size != edit::kV2RecordBytes) return P4MY_ARGUMENT;
+    edit::Preset preset;
+    if (!edit::decodeV2(record, unsigned(size), preset)) return P4MY_RECORD;
+    const auto& editor = runtime.snapshot().edit;
+    if (preset.patch != editor.patch || preset.family != editor.family || (preset.mask & ~editor.available))
+        return P4MY_UNAVAILABLE;
+    edit::Request request;
+    request.mask = preset.mask;
+    std::copy_n(preset.values, edit::Count, request.values);
+    std::copy_n(preset.macros, 3, request.macros);
+    return submit_edit(request);
+}
+
+P4myStatus p4my_effective(P4myParam parameter, float* value) {
+    if (!value) return P4MY_ARGUMENT;
+    P4myParameterState state;
+    const auto status = p4my_parameter_state(parameter, &state);
+    if (status == P4MY_OK) *value = state.applied;
+    return status;
 }
 
 P4myStatus p4my_echo(float time_ms, float feedback, float mix) {
     if (!ready()) return P4MY_STATE;
-    const auto& state = runtime.snapshot();
-    fx::FxRequest request;
-    request.config = state.fx.config;
-    request.config.delay_time_ms = time_ms;
-    request.config.delay_feedback = feedback;
-    request.config.delay_mix = mix;
-    request.generation = state.generation;
-    request.request = state.fx.request + 1;
-    if (!fx::valid(request.config)) return P4MY_ARGUMENT;
-    const auto errors = state.fx.errors;
-    if (!runtime.commands().fx.push(request)) return P4MY_CAPACITY;
-    runtime.apply(now_ms());
-    return state.fx.request == request.request && state.fx.errors == errors ? P4MY_OK : P4MY_ENGINE;
+    auto config = runtime.snapshot().fx.config;
+    config.delay_time_ms = time_ms;
+    config.delay_feedback = feedback;
+    config.delay_mix = mix;
+    return submit_fx(config);
 }
 
 P4myStatus p4my_echo_state(float* values, size_t count) {
