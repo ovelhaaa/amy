@@ -1,4 +1,4 @@
-import {CommandQueue} from "./protocol.mjs";
+import {CommandQueue, isRelease} from "./protocol.mjs";
 import {RATE, BLOCK, POOL} from "./pcm.mjs";
 import {ABI} from "./runtime.mjs";
 
@@ -32,7 +32,8 @@ export class Engine {
         this.epoch = 0;
         this.seq = 0;
         this.dropped = 0;
-        this.queue = new CommandQueue((cmd, reason) => this.reject(cmd, reason), () => this.panic());
+        this.recoveries = 0;
+        this.queue = new CommandQueue((cmd, reason) => this.reject(cmd, reason));
     }
 
     status(value) {
@@ -52,7 +53,7 @@ export class Engine {
             this.report("error", "Use um navegador com WebAudio, WASM e Workers via HTTPS ou localhost");
             return;
         }
-        const session = {inFlight: 0, abort: new AbortController(), initialPatch: patch};
+        const session = {inFlight: null, abort: new AbortController(), initialPatch: patch};
         this.session = session;
         this.status("Iniciando");
         session.timer = setTimeout(() => {
@@ -120,7 +121,7 @@ export class Engine {
     }
 
     confirmPlaying(session) {
-        if (session.context.state !== "running") return;
+        if (session.context.state !== "running" || session.waitingPanic || session.waitingPatch) return;
         if (!session.applied || !session.primed) {
             this.watch(session);
             return;
@@ -139,7 +140,8 @@ export class Engine {
         }
         const session = this.session;
         if (data.type === "ack") {
-            if (data.batch) session.inFlight = 0;
+            if (data.batch && session.inFlight && data.results[0]?.seq === session.inFlight.seq &&
+                data.results[0]?.epoch === session.inFlight?.epoch) session.inFlight = null;
             if (data.epoch === this.epoch) {
                 if (data.state) this.report("state", data.state);
                 for (const result of data.results) {
@@ -153,7 +155,7 @@ export class Engine {
                         return;
                     }
                     session.applied = true;
-                    if (!session.waiting) this.confirmPlaying(session);
+                    if (!session.waitingPanic && !session.waitingPatch) this.confirmPlaying(session);
                 }
             }
             this.pump();
@@ -180,17 +182,16 @@ export class Engine {
     barrier(type, args, phase) {
         const session = this.session;
         if (!session?.worker) return;
-        // Serialize barriers. Only the latest unsent request survives pressure.
+        // Keep Panic latched independently of the latest requested patch.
         if (!session.applied && session.barrier) {
-            if (session.waiting) this.reject(session.waiting, "Substituído por uma transição mais recente");
-            session.waiting = {type, args};
             if (type === "panic") {
-                const {gain, context} = session;
-                gain.gain.cancelScheduledValues(context.currentTime);
-                gain.gain.setValueAtTime(0, context.currentTime);
+                session.waitingPanic = {type, args, phase};
                 this.queue.clear();
                 this.report("reset", session.barrier);
                 this.status(phase);
+            } else {
+                if (session.waitingPatch) this.reject(session.waitingPatch, "Substituído por uma transição mais recente");
+                session.waitingPatch = {type, args, phase};
             }
             return;
         }
@@ -212,9 +213,18 @@ export class Engine {
     }
 
     command(type, ...args) {
+        if (type === "panic") return this.panic();
+        if (type === "load") return this.patch(args[0]);
         if (!this.accepting) return;
         const command = {type, args, seq: ++this.seq, epoch: this.epoch};
-        if (!this.queue.push(command)) return;
+        if (!this.queue.push(command)) {
+            if (isRelease(command)) {
+                this.recoveries++;
+                this.panic();
+                this.reportQueue();
+            }
+            return;
+        }
         if (!this.scheduled) {
             this.scheduled = true;
             queueMicrotask(() => {
@@ -228,17 +238,26 @@ export class Engine {
     pump() {
         const session = this.session;
         if (!session) return;
-        if (session.applied && session.waiting) {
-            const {type, args} = session.waiting;
-            session.waiting = null;
-            this.barrier(type, args, session.context.state === "running" ? "Aplicando transição" : "Suspenso");
+        if (session.applied) {
+            const waiting = session.waitingPanic || session.waitingPatch;
+            if (waiting) {
+                if (session.waitingPanic) session.waitingPanic = null;
+                else session.waitingPatch = null;
+                const {type, args, phase} = waiting;
+                this.barrier(type, args, session.context.state === "running" ? phase : "Suspenso");
+            }
         }
         if (!session.inFlight && this.accepting && this.queue.pending.length) {
             const commands = this.queue.take();
-            session.inFlight = commands.length;
+            session.inFlight = {...commands[0], count: commands.length};
             session.worker.postMessage({type: "batch", commands});
         }
-        this.report("queue", {pending: this.queue.pending.length + session.inFlight, dropped: this.dropped});
+        this.reportQueue();
+    }
+
+    reportQueue() {
+        this.report("queue", {pending: this.queue.pending.length + (this.session?.inFlight?.count ?? 0),
+            dropped: this.dropped, recoveries: this.recoveries});
     }
 
     fail(message) {

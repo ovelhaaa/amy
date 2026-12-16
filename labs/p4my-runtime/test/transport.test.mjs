@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {BLOCK, POOL, PcmFifo} from "../web/pcm.mjs";
 import {BATCH, CAPACITY, CommandQueue, valid} from "../web/protocol.mjs";
+import {Engine} from "../web/engine.mjs";
 import {midi, Performance} from "../web/performance.mjs";
 
 test("FIFO converts signed PCM exactly across arbitrary quanta and wraparound", () => {
@@ -64,10 +65,10 @@ test("worklet counts underrun/rebuffer, clears generation, and fails silent on o
     assert(messages.some(msg => msg.type === "error"));
 });
 
-test("bounded command queue preserves ordering, release priority and safety fallback", () => {
+test("bounded command queue preserves ordering, release priority", () => {
     const drops = [];
-    let panics = 0, seq = 0;
-    const queue = new CommandQueue(cmd => drops.push(cmd), () => panics++);
+    let seq = 0;
+    const queue = new CommandQueue(cmd => drops.push(cmd));
     const command = (type, args) => ({type, args, seq: ++seq, epoch: 1});
     for (let i = 0; i < CAPACITY; i++) queue.push(command("bend", [0, 0, i]));
     const release = command("on", [0, 60, 0]);
@@ -80,7 +81,6 @@ test("bounded command queue preserves ordering, release priority and safety fall
     queue.clear();
     for (let i = 0; i < CAPACITY; i++) queue.push(command("off", [0, i]));
     assert(!queue.push(command("off", [1, 64])));
-    assert.equal(panics, 1);
     assert(valid({type: "on", args: [0, 60, 0], seq: 1, epoch: 1}));
     assert(!valid({type: "on", args: [16, 60, 0], seq: 1, epoch: 1}));
     assert(!valid({type: "constructor", args: [], seq: 1, epoch: 1}));
@@ -105,3 +105,75 @@ test("ownership preserves original pitch across local octave changes and overlap
     assert.deepEqual(midi([0xe3, 0, 64]), {type: "bend", channel: 3, value: 0});
     assert.equal(midi([0x90, 60]), undefined);
 });
+
+test("full MIDI queues never evict a release to admit another release", () => {
+    const candidates = [
+        ["off", [0, 60], "allOff", [15]],
+        ["sustain", [0, 0, 0], "off", [15, 60]],
+        ["on", [0, 60, 0], "soundOff", [15]],
+        ["off", [0, 60], "off", [15, 60]],
+        ["soundOff", [0], "panic", []]
+    ];
+    for (const [type, args, nextType, nextArgs] of candidates) {
+        let seq = 0;
+        const dropped = [];
+        const queue = new CommandQueue(cmd => dropped.push(cmd));
+        for (let i = 0; i < CAPACITY; i++)
+            assert(queue.push({type, args: type === "panic" ? args : [i % 16, ...args.slice(1)], seq: ++seq, epoch: 1}));
+        const pending = queue.pending.slice();
+        const next = {type: nextType, args: nextArgs, seq: ++seq, epoch: 1};
+        assert.equal(queue.push(next), false);
+        assert.deepEqual(queue.pending, pending);
+        assert.deepEqual(dropped, [next]);
+    }
+});
+
+test("release saturation advances generation after insertion and discards old commands", () => {
+    const messages = [];
+    const engine = mockEngine(messages);
+    const notes = new Performance((...args) => engine.command(...args));
+    engine.report = type => { if (type === "reset") notes.reset(); };
+    notes.on("old", 0, 60, 100);
+    // Send the Note On first, leaving the next batch queued locally.
+    engine.pump();
+    for (let i = 0; i < CAPACITY; i++) engine.command("off", i % 16, 60);
+    assert.equal(engine.command("on", 15, 60, 0), undefined);
+    assert.equal(engine.recoveries, 1);
+    assert.equal(engine.epoch, 2);
+    assert.equal(engine.queue.pending.length, 0);
+    assert.equal(notes.notes.size, 0);
+    assert.equal(messages.at(-1).command.type, "panic");
+    engine.panic();
+    engine.patch(128);
+    acknowledge(engine, messages.at(-1).command);
+    assert.equal(messages.at(-1).command.type, "panic");
+    acknowledge(engine, messages.at(-1).command);
+    assert.equal(messages.at(-1).command.type, "load");
+    acknowledge(engine, messages.at(-1).command);
+    engine.session.primed = true;
+    engine.confirmPlaying(engine.session);
+    assert(notes.on("new", 0, 60, 100));
+    engine.pump();
+    // The old batch still owns its credit until the matching ACK.
+    const old = messages[0].commands[0];
+    acknowledge(engine, old, true);
+    assert.equal(messages.at(-1).commands[0].epoch, engine.epoch);
+    const current = engine.session.inFlight;
+    acknowledge(engine, old, true);
+    assert.equal(engine.session.inFlight, current);
+    clearTimeout(engine.session.timer);
+});
+
+function mockEngine(messages) {
+    const engine = new Engine(() => {});
+    engine.epoch = 1;
+    engine.phase = "Ativo";
+    engine.session = {applied: true, primed: true, context: {state: "running", currentTime: 0},
+        gain: {gain: {cancelScheduledValues() {}, setValueAtTime() {}, setTargetAtTime() {}}},
+        worker: {postMessage: message => messages.push(message)}};
+    return engine;
+}
+
+function acknowledge(engine, {seq, epoch}, batch = false) {
+    engine.receive({type: "ack", batch, epoch, results: [{seq, epoch, status: 0}]});
+}
