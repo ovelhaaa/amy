@@ -1,4 +1,5 @@
-import {Engine, loadAssets, maxBufferMs} from "./engine.mjs";
+import {Engine, loadAssets} from "./engine.mjs";
+import {PROFILES, DEFAULT_PROFILE, framesToMs} from "./pcm.mjs";
 import {midi, Performance, qwerty, localChannel} from "./performance.mjs";
 
 const $ = id => document.getElementById(id);
@@ -15,11 +16,27 @@ const descriptors = [
     ["mix", "Delay Mix", 0, 1, 0.01]
 ];
 let manifest, state, metrics, timing, queue, rate, desiredPatch, midiAccess, input, inputId;
-let engineErrors = 0, patchError = "";
+let engineErrors = 0, patchError = "", dispatchTimestamp;
+let latestExport, transition;
+const profileKey = "p4my.pcm-profile";
+const profileName = id => id[0].toUpperCase() + id.slice(1);
+const profileSelect = $("latency-profile");
+for (const profile of Object.values(PROFILES)) {
+    const label = profileName(profile.id);
+    profileSelect.add(new Option(`${label} · ${profile.blocks} blocos${profile.id === DEFAULT_PROFILE ? "" : " (experimental)"}`, profile.id));
+}
+profileSelect.value = DEFAULT_PROFILE;
+try {
+    const saved = localStorage.getItem(profileKey);
+    if (Object.hasOwn(PROFILES, saved)) profileSelect.value = saved;
+} catch { /* Storage can be unavailable in private/embedded contexts. */ }
+function storeProfile() {
+    try { localStorage.setItem(profileKey, profileSelect.value); } catch { /* Keep the session choice. */ }
+}
 const monitor = [], keys = [], edits = new Map(), pending = new Map();
 const echoDesired = [350, 0.4, 0];
 const engine = new Engine(report);
-const playing = new Performance((...args) => engine.command(...args));
+const playing = new Performance((...args) => engine.commandAt(dispatchTimestamp ?? performance.now(), ...args));
 
 function definitions(id, pairs) {
     $(id).replaceChildren(...pairs.flatMap(([title, value]) => [make("dt", title), make("dd", value ?? "—")]));
@@ -122,26 +139,60 @@ function drawState() {
     ]);
 }
 
+const ms = value => Number.isFinite(value) ? `${fmt(value)} ms` : null;
+const count = value => Number.isFinite(value) ? value.toLocaleString("pt-BR") : null;
+
 function diagnostics() {
-    const ms = value => value == null ? null : `${value.toFixed(3)} ms`;
-    const count = value => value?.toLocaleString("pt-BR");
-    const render = timing?.timing;
     definitions("diagnostics", [
         ["Sustain", state && (state.sustain ? "Ligado" : "Desligado")],
         ["Família aplicada", state && familyName(state.family)], ["Revisão de edição", count(state?.editRevision)],
         ["Revisão de FX", count(state?.fxRevision)], ["Geração do runtime", count(state?.generation)],
         ["Geração do transporte", engine.session ? count(engine.epoch) : null],
-        ["Render médio", ms(render?.mean)], ["Render P95 / P99", render ? `${ms(render.p95)} / ${ms(render.p99)}` : null],
-        ["Render máximo", ms(render?.max)], ["Materialização máxima", ms(render?.loadMax)],
-        ["Tempo DSP / bloco", render ? `${(100 * render.mean / (256 / 48)).toFixed(1)}%` : null],
-        ["Quantum observado", count(metrics?.quantum)], ["Frames consumidos", count(metrics?.frames)],
-        ["Underruns / frames ausentes", metrics ? `${metrics.underruns} / ${metrics.missingFrames}` : null],
-        ["Overruns", count(metrics?.overruns)], ["Comandos na fila / descartados", queue ? `${queue.pending} / ${queue.dropped}` : null],
         ["Comandos recusados pelo Worker", count(timing?.rejected)], ["Clipping (amostras)", count(state?.clipped)],
-        ["Erros do engine", count(engineErrors)], ["OOM", count(state?.oom)], ["Memória WASM", timing ? `${timing.memory / 1048576} MiB` : null],
-        ["Buffer estimado / limite", metrics ? `${ms(metrics.buffered / 48)} / ${ms(maxBufferMs)}` : null],
+        ["Erros do engine", count(engineErrors)], ["OOM", count(state?.oom)],
+        ["Memória WASM", timing ? `${timing.memory / 1048576} MiB` : null],
         ["Pico PCM L / R", metrics ? `${fmt(metrics.peakL)} / ${fmt(metrics.peakR)}` : null]
     ]);
+}
+
+function audioPerformance() {
+    const session = engine.session;
+    const config = session?.profile;
+    const context = session?.context;
+    const render = timing?.timing;
+    const fifo = $("fifo");
+    fifo.max = config?.frames ?? 1;
+    fifo.value = metrics?.buffered ?? 0;
+    const jitter = metrics?.jitterSamples ? framesToMs(metrics.jitterTotal / metrics.jitterSamples) : null;
+    const base = context?.baseLatency;
+    const output = context?.outputLatency;
+    const warning = $("audio-recovery");
+    warning.hidden = (metrics?.underruns ?? 0) < 2;
+    warning.textContent = !config || config.id === DEFAULT_PROFILE ? "Interrupções recorrentes com o perfil Safe." :
+        "Interrupções recorrentes. Pare o áudio e selecione um perfil com mais blocos.";
+    definitions("audio-metrics", [
+        ["Perfil ativo", config && profileName(config.id)], ["Worker", engine.phase],
+        ["Taxa interna / contexto", rate ? `${manifest.profile.sampleRateHz} / ${rate} Hz` : null],
+        ["Quantum", count(metrics?.quantum)],
+        ["FIFO atual / capacidade", config ? `${count(metrics?.buffered) ?? "—"} / ${config.frames} frames` : null],
+        ["FIFO mín. / média / máx.", metrics?.occupancySamples ?
+            `${count(metrics.minBuffered)} / ${Math.round(metrics.occupancyTotal / metrics.occupancySamples)} / ${count(metrics.maxBuffered)} frames` : null],
+        ["Buffer atual estimado", metrics ? ms(framesToMs(metrics.buffered)) : null],
+        ["Jitter médio / máx.", jitter == null ? null : `${ms(jitter)} / ${ms(framesToMs(metrics.jitterMax))}`],
+        ["Base / saída do navegador", context ? `${ms(base * 1000) ?? "—"} / ${ms(output * 1000) ?? "—"}` : null],
+        ["Render médio / máx.", render ? `${ms(render.mean)} / ${ms(render.max)}` : null],
+        ["Render P95 / P99", render ? `${ms(render.p95)} / ${ms(render.p99)}` : null],
+        ["Frames renderizados / consumidos", metrics ? `${count(timing?.renderedFrames) ?? "—"} / ${count(metrics.frames)}` : null],
+        ["Underruns / frames ausentes", metrics ? `${metrics.underruns} / ${metrics.missingFrames}` : null],
+        ["Overruns", count(metrics?.overruns)],
+        ["Descartes / Panics de segurança", queue ? `${queue.dropped} / ${queue.recoveries}` : null]
+    ]);
+    if (config && metrics && manifest) {
+        latestExport = {schema: 1, capturedAt: new Date().toISOString(), build: manifest,
+            browser: navigator.userAgent, config, sampleRate: rate, baseLatency: base, outputLatency: output,
+            phase: engine.phase, queue, state, metrics, timing, transition};
+    }
+    $("export-performance").disabled = !latestExport;
 }
 
 function report(type, value) {
@@ -150,12 +201,16 @@ function report(type, value) {
             $("phase").textContent = value;
             $("start").disabled = Boolean(engine.session || engine.closing || !manifest);
             $("stop").disabled = !engine.session;
+            profileSelect.disabled = $("safe-profile").disabled = Boolean(engine.session || engine.closing);
             $("panic").disabled = !engine.session;
             $("sustain").disabled = $("bend").disabled = !engine.accepting;
             keys.forEach(key => { key.disabled = !engine.accepting; });
             drawEdits();
             break;
-        case "closed": $("start").disabled = !manifest; break;
+        case "closed":
+            $("start").disabled = !manifest;
+            profileSelect.disabled = $("safe-profile").disabled = false;
+            break;
         case "reset":
             playing.reset();
             $("sustain").checked = false;
@@ -186,12 +241,16 @@ function report(type, value) {
             drawState();
             break;
         case "metrics": metrics = value; break;
+        case "transition": transition = value; break;
         case "queue": queue = value; break;
         case "timing": timing = value; break;
         case "rate": rate = value; drawState(); break;
         case "error": engineErrors++; $("error").hidden = false; $("error").textContent = value; break;
     }
-    if (!["queue", "result"].includes(type)) diagnostics();
+    if (["metrics", "phase", "closed", "rate", "error"].includes(type)) {
+        diagnostics();
+        audioPerformance();
+    }
 }
 
 function setupKeys() {
@@ -209,18 +268,18 @@ function setupKeys() {
         key.onpointerdown = event => {
             event.preventDefault();
             key.setPointerCapture(event.pointerId);
-            playKey(`pointer:${event.pointerId}`, index);
+            playKey(`pointer:${event.pointerId}`, index, event.timeStamp);
         };
-        const release = event => releaseKey(`pointer:${event.pointerId}`, index);
+        const release = event => releaseKey(`pointer:${event.pointerId}`, index, event.timeStamp);
         key.onpointerup = key.onpointercancel = key.onlostpointercapture = release;
         key.onkeydown = event => {
             if (event.key === " " || event.key === "Enter") {
                 event.preventDefault();
-                if (!event.repeat) playKey("keyboard-button:" + index, index);
+                if (!event.repeat) playKey("keyboard-button:" + index, index, event.timeStamp);
             }
         };
         key.onkeyup = event => {
-            if (event.key === " " || event.key === "Enter") releaseKey("keyboard-button:" + index, index);
+            if (event.key === " " || event.key === "Enter") releaseKey("keyboard-button:" + index, index, event.timeStamp);
         };
         if (!black) white++;
         $("keyboard").append(key);
@@ -228,15 +287,22 @@ function setupKeys() {
     }
 }
 
-function playKey(owner, index) {
+function atInputTime(timestamp, action) {
+    const previous = dispatchTimestamp;
+    dispatchTimestamp = timestamp;
+    try { return action(); }
+    finally { dispatchTimestamp = previous; }
+}
+
+function playKey(owner, index, timestamp) {
     if (!engine.accepting) return;
     const note = 12 * (1 + Number($("octave").value)) + index;
     const velocity = Math.min(127, Math.max(1, Math.round($("velocity").value) || 100));
-    if (playing.on(owner, localChannel, note, velocity)) keys[index].classList.add("pressed");
+    if (atInputTime(timestamp, () => playing.on(owner, localChannel, note, velocity))) keys[index].classList.add("pressed");
 }
 
-function releaseKey(owner, index) {
-    playing.off(owner);
+function releaseKey(owner, index, timestamp) {
+    atInputTime(timestamp, () => playing.off(owner));
     keys[index]?.classList.remove("pressed");
 }
 
@@ -250,11 +316,13 @@ function handleMidi(event) {
     if (!message || !engine.accepting || (selected && Number(selected) !== message.channel + 1)) return;
     const {type, id, channel, value} = message;
     const owner = `midi:${channel}:${id}`;
-    if (type === "on") playing.on(owner, channel, id, value);
-    else if (type === "off") playing.off(owner);
-    else if (type === "sustain") playing.pedal(`midi-pedal:${channel}`, channel, value);
-    else if (type === "channelOff") playing.channelOff(channel, value);
-    else engine.command(type, channel, 0, value);
+    atInputTime(event.timeStamp, () => {
+        if (type === "on") playing.on(owner, channel, id, value);
+        else if (type === "off") playing.off(owner);
+        else if (type === "sustain") playing.pedal(`midi-pedal:${channel}`, channel, value);
+        else if (type === "channelOff") playing.channelOff(channel, value);
+        else engine.commandAt(dispatchTimestamp, type, channel, 0, value);
+    });
 }
 
 function midiPorts() {
@@ -272,7 +340,19 @@ function midiPorts() {
     $("midi-status").textContent = input ? "Conectado" : "Aguardando dispositivo";
 }
 
-$("start").onclick = () => { $("error").hidden = true; engine.start(manifest, desiredPatch); };
+profileSelect.onchange = storeProfile;
+$("safe-profile").onclick = () => { profileSelect.value = DEFAULT_PROFILE; storeProfile(); };
+$("export-performance").onclick = () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(latestExport, null, 2)], {type: "application/json"}));
+    const link = Object.assign(make("a"), {href: url, download: `p4my-${latestExport.config.id}.json`});
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+$("start").onclick = () => {
+    $("error").hidden = true;
+    latestExport = transition = null;
+    engine.start(manifest, desiredPatch, profileSelect.value);
+};
 $("stop").onclick = () => engine.stop();
 $("panic").onclick = () => engine.panic();
 $("patch").onchange = () => selectPatch(Number($("patch").value));
@@ -308,9 +388,9 @@ window.addEventListener("keydown", event => {
     if (event.repeat || event.ctrlKey || event.altKey || event.metaKey ||
         event.target.closest?.("input, select, textarea, [contenteditable]")) return;
     const index = keyIndex(event);
-    if (index >= 0) { event.preventDefault(); playKey(event.code, index); }
+    if (index >= 0) { event.preventDefault(); playKey(event.code, index, event.timeStamp); }
 });
-window.addEventListener("keyup", event => releaseKey(event.code, keyIndex(event)));
+window.addEventListener("keyup", event => releaseKey(event.code, keyIndex(event), event.timeStamp));
 window.addEventListener("blur", () => engine.panic());
 document.addEventListener("visibilitychange", () => { if (document.hidden) engine.panic(); });
 window.addEventListener("pagehide", () => engine.stop());
@@ -325,5 +405,6 @@ loadAssets().then(build => {
     catalog();
     drawState();
     diagnostics();
+    audioPerformance();
     $("start").disabled = false;
 }).catch(error => report("error", error.message));
