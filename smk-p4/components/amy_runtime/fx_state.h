@@ -40,6 +40,7 @@ enum class ChorusMode : uint8_t {
 
 enum class DelayMode : uint8_t { Free, Sync };
 constexpr float kMinDelayMs=10.0f, kMaxDelayMs=1000.0f;
+constexpr float kMaxDelayFeedback=0.95f, kMaxDelayMix=1.0f;
 
 inline bool delayFits(float ms) { return ms>=kMinDelayMs && ms<=kMaxDelayMs; }
 
@@ -65,8 +66,8 @@ inline bool valid(const FxConfig& c) {
     if (!std::isfinite(c.chorus_depth) || c.chorus_depth < 0.0f || c.chorus_depth > 1.0f) return false;
     if (!delayFits(c.delay_time_ms) || unsigned(c.delay_mode)>unsigned(DelayMode::Sync) ||
         unsigned(c.delay_division)>=unsigned(tempo::Division::Count)) return false;
-    if (!std::isfinite(c.delay_feedback) || c.delay_feedback < 0.0f || c.delay_feedback > 0.95f) return false;
-    if (!std::isfinite(c.delay_mix) || c.delay_mix < 0.0f || c.delay_mix > 1.0f) return false;
+    if (!std::isfinite(c.delay_feedback) || c.delay_feedback < 0.0f || c.delay_feedback > kMaxDelayFeedback) return false;
+    if (!std::isfinite(c.delay_mix) || c.delay_mix < 0.0f || c.delay_mix > kMaxDelayMix) return false;
     if (!std::isfinite(c.reverb_size) || c.reverb_size < 0.0f || c.reverb_size > 1.0f) return false;
     if (!std::isfinite(c.reverb_mix) || c.reverb_mix < 0.0f || c.reverb_mix > 1.0f) return false;
     if (!std::isfinite(c.master_tone) || c.master_tone < -1.0f || c.master_tone > 1.0f) return false;

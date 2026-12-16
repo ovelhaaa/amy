@@ -19,7 +19,7 @@ typedef uint32_t P4myProfile;
 
 enum {
     P4MY_ID, P4MY_FAMILY, P4MY_PATCH_STATE, P4MY_ACTIVE, P4MY_SUSTAIN,
-    P4MY_EDIT_REVISION, P4MY_FX_REVISION, P4MY_CLIPPED, P4MY_OOM, P4MY_GENERATION
+    P4MY_EDIT_REVISION, P4MY_FX_REVISION, P4MY_CLIPPED, P4MY_OOM, P4MY_GENERATION, P4MY_PATCH_REVISION
 };
 typedef uint32_t P4myState;
 
@@ -27,6 +27,26 @@ enum { P4MY_ON, P4MY_OFF, P4MY_PEDAL, P4MY_BEND, P4MY_PANIC, P4MY_ALL_OFF, P4MY_
 typedef uint32_t P4myEvent;
 enum { P4MY_CUTOFF = 0, P4MY_OP_LEVEL_1 = 5, P4MY_OP_RATIO_1 = 11 };
 typedef uint32_t P4myParam;
+
+// Additive discovery contract. Catalog indices enumerate stable, possibly sparse IDs.
+enum { P4MY_DELAY_TIME = 64, P4MY_DELAY_FEEDBACK = 65, P4MY_DELAY_MIX = 66 };
+typedef struct {
+    float original, applied, manual;
+    uint32_t overridden, options;
+} P4myParameterState;
+
+uint32_t p4my_parameter_version(void);
+uint32_t p4my_parameter_count(void);
+int32_t p4my_parameter_id(uint32_t index);
+// Descriptor JSON is copied into caller memory. Available before begin().
+P4myStatus p4my_parameter_descriptor(P4myParam id, char* json, size_t bytes);
+// Returns P4MY_UNAVAILABLE when the materialized patch lacks the parameter.
+P4myStatus p4my_parameter_state(P4myParam id, P4myParameterState* out);
+// Clears the current patch editor mask. Session FX has independent individual resets.
+P4myStatus p4my_clear_overrides(void);
+// V2 editor snapshot. Restore requires the matching materialized factory patch.
+P4myStatus p4my_save_overrides_v2(uint8_t* record, size_t size);
+P4myStatus p4my_restore_overrides_v2(const uint8_t* record, size_t size);
 
 P4myStatus p4my_begin(void);
 P4myStatus p4my_end(void);

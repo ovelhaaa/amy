@@ -2,6 +2,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <string_view>
 #include "performance_macros.h"
 namespace smk::p4::edit {
 using Mask = uint64_t;
@@ -10,20 +11,9 @@ constexpr Mask bit(unsigned p) { return Mask(1) << p; }
 // Stable persisted IDs. Operator IDs follow materialized algo_source order (OP1..OP6).
 // IDs 0..28 are frozen for V1 (0..16) and legacy V2 (0..28) compatibility.
 enum Param : uint8_t {
-    Cutoff = 0, Resonance = 1, Attack = 2, Release = 3,
-    OpLevel0 = 4, OpLevel5 = 9,
-    OpRatio0 = 10, OpRatio5 = 15,
-    Depth = 16,
-    Decay = 17, Sustain = 18, FilterEnv = 19, FilterKeytrack = 20,
-    OscLevel = 21, SubLevel = 22, NoiseLevel = 23, PulseWidth = 24, Detune = 25,
-    PatchLevel = 26, Pan = 27, Velocity = 28,
-    FmFeedback = 29,
-    OpAttack0 = 30, OpAttack5 = 35,
-    OpDecay0 = 36, OpDecay5 = 41,
-    OpVel0 = 42, OpVel5 = 47,
-    LfoRate = 48, LfoDepth = 49, LfoWave = 50, LfoDest = 51,
-    ModEnable = 52, ModSource = 53, ModDest = 54, ModAmount = 55, ModPolarity = 56,
-    FmAlgorithm = 57,
+#define P4MY_PARAMETER(symbol, id, ...) symbol = id,
+#include "parameter_contract.inc"
+#undef P4MY_PARAMETER
     Count = 58
 };
 static_assert(Count <= 64, "Widen edit::Mask before admitting more than 64 fields");
@@ -50,53 +40,61 @@ struct Domain {
     constexpr bool continuous() const { return minimum < maximum; }
 };
 
+enum class ParamType : uint8_t { Float, Enum, Bool };
+enum class ParamFamily : uint8_t { fm, juno, shared };
+constexpr uint32_t kParameterContractVersion = 1;
+
+struct Parameter {
+    unsigned id;
+    const char *key, *label, *description;
+    ParamFamily family;
+    const char* group;
+    ParamType type;
+    const char* unit;
+    Domain domain;
+    float step;
+    const char *curve, *policy;
+    uint32_t options;
+    const char* option_labels;
+};
+
+inline constexpr Parameter kParameters[] = {
+#define P4MY_PARAMETER(symbol, id, key, label, desc, family, group, type, unit, lo, hi, step, curve, policy, options, labels) \
+    {id, key, label, desc, ParamFamily::family, group, ParamType::type, unit, {lo, hi}, step, curve, policy, options, labels},
+#include "parameter_contract.inc"
+#undef P4MY_PARAMETER
+};
+
+constexpr bool registryValid() {
+    if (sizeof(kParameters) / sizeof(*kParameters) != Count) return false;
+    for (unsigned p = 0; p < Count; ++p) {
+        if (kParameters[p].id != p || !kParameters[p].domain.continuous()) return false;
+        for (unsigned q = 0; q < p; ++q)
+            if (std::string_view(kParameters[p].key) == kParameters[q].key) return false;
+    }
+    return true;
+}
+static_assert(registryValid(), "Parameter registry has a missing or duplicate ID");
+
 constexpr Domain continuousDomain(unsigned p) {
-    if (p == Cutoff) return {20.0f, 18000.0f};
-    if (p == Resonance) return {0.1f, 2.0f};
-    if (p == Attack || p == Release) return {1.0f, 8000.0f};
-    if (p == Decay) return {1.0f, 30000.0f};
-    if (p >= OpLevel0 && p <= OpLevel5) return {0.0f, 100.0f};
-    if (p >= OpRatio0 && p <= OpRatio5) return {0.5f, 16.0f};
-    if (p == FilterEnv) return {-11.0f, 11.0f};
-    if (p == FilterKeytrack) return {0.0f, 200.0f};
-    if (p == OscLevel || p == SubLevel || p == NoiseLevel || p == PatchLevel || p == Velocity) return {0.0f, 100.0f};
-    if (p == PulseWidth) return {5.0f, 95.0f};
-    if (p == Detune) return {-100.0f, 100.0f};
-    if (p == Pan) return {-64.0f, 63.0f};
-    if (p == Sustain) return {0.0f, 100.0f};
-    if (p == Depth) return {0.0f, 1.0f};
-    if (p == FmFeedback) return {0.0f, 100.0f};
-    if (p >= OpAttack0 && p <= OpAttack5) return {0.0f, 2000.0f};
-    if (p >= OpDecay0 && p <= OpDecay5) return {0.0f, 4000.0f};
-    if (p >= OpVel0 && p <= OpVel5) return {0.0f, 100.0f};
-    if (p == LfoRate) return {0.1f, 20.0f};
-    if (p == LfoDepth) return {0.0f, 100.0f};
-    if (p == ModAmount) return {-100.0f, 100.0f};
-    return {};
+    return p < Count && kParameters[p].type == ParamType::Float ? kParameters[p].domain : Domain{};
 }
 
 inline bool valid(unsigned p, float v) {
-    if (!std::isfinite(v)) return false;
-    const auto domain = continuousDomain(p);
-    if (domain.continuous()) return v >= domain.minimum && v <= domain.maximum;
-    if (p == LfoWave) return v >= 0.0f && v <= 4.0f && std::floor(v) == v;
-    if (p == LfoDest) return v >= 0.0f && v <= 3.0f && std::floor(v) == v;
-    if (p == ModEnable) return v == 0.0f || v == 1.0f;
-    if (p == ModSource) return v == 0.0f || v == 1.0f;
-    if (p == ModDest) return v == 0.0f || v == 1.0f || v == 3.0f;
-    if (p == ModPolarity) return v >= 0.0f && v <= 2.0f && std::floor(v) == v;
-    if (p == FmAlgorithm) return v >= 1.0f && v <= 32.0f && std::floor(v) == v;
-    return false;
+    if (p >= Count || !std::isfinite(v)) return false;
+    const auto& descriptor = kParameters[p];
+    const auto& domain = descriptor.domain;
+    if (v < domain.minimum || v > domain.maximum) return false;
+    if (descriptor.type == ParamType::Float) return true;
+    return std::floor(v) == v && (descriptor.options & (uint32_t(1) << unsigned(v - domain.minimum)));
 }
 
 constexpr Mask familyParameterMask(uint8_t family) {
-    constexpr Mask shared = bit(PatchLevel) | bit(LfoRate) | bit(LfoDepth) | bit(LfoWave) |
-        bit(LfoDest) | bit(ModEnable) | bit(ModSource) | bit(ModDest) | bit(ModAmount) | bit(ModPolarity);
-    constexpr Mask legacy_juno = bit(Release + 1) - 1;
-    constexpr Mask legacy_fm = (bit(Depth + 1) - 1) & ~legacy_juno;
-    if (family == 1)
-        return legacy_juno | shared | ((bit(Velocity + 1) - 1) & ~(bit(Depth + 1) - 1));
-    return legacy_fm | shared | bit(FmAlgorithm) | ((bit(OpVel5 + 1) - 1) & ~(bit(FmFeedback) - 1));
+    const auto requested = family == 1 ? ParamFamily::juno : ParamFamily::fm;
+    Mask mask = 0;
+    for (const auto& p : kParameters)
+        if (p.family == requested || p.family == ParamFamily::shared) mask |= bit(p.id);
+    return mask;
 }
 
 struct Request {

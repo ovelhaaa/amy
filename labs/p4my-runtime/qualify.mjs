@@ -54,6 +54,7 @@ function writeJson(name, data) {
 
 const manifests = [native, wasm].map((target, i) => {
     call(target, ["check"]);
+    call(target, ["check-contract"]);
     const manifest = JSON.parse(call(target, ["manifest"]));
     const keys = ["sampleRateHz", "blockFrames", "channels", "voices", "oscillatorsPerVoice",
         "patchCount", "romCompatibility", "parameterCount", "v2RecordBytes"];
@@ -63,13 +64,17 @@ const manifests = [native, wasm].map((target, i) => {
     return manifest;
 });
 const [a, b] = manifests;
-for (const field of ["revision", "sourceSha256", "romSha256", "profile", "definitions", "options", "amyConfig", "patches"])
+for (const field of ["revision", "sourceSha256", "romSha256", "profile", "definitions", "options", "amyConfig", "patches", "parameterContract"])
     assert.deepEqual(a[field], b[field], field);
 const {sampleRateHz, blockFrames, channels, voices, oscillatorsPerVoice, patchCount, romCompatibility} = a.profile;
 assert.deepEqual([sampleRateHz, blockFrames, channels, voices, oscillatorsPerVoice], [48000, 256, 2, 8, 8]);
 assert.equal(a.patches.length, patchCount);
 assert.equal(new Set(a.patches.map(p => p.id)).size, patchCount);
 assert.equal(a.romSha256.slice(0, 8), romCompatibility.toString(16));
+const descriptors = a.parameterContract.descriptors;
+assert.equal(new Set(descriptors.map(p => p.numericId)).size, descriptors.length);
+assert.equal(new Set(descriptors.map(p => p.id)).size, descriptors.length);
+const parameterIndex = new Map(descriptors.map((p, i) => [p.numericId, i]));
 const blockSamples = blockFrames * channels;
 const msPerBlock = blockFrames * 1000 / sampleRateHz;
 
@@ -100,7 +105,7 @@ function render(target, fixture, label) {
     const script = join(out, fixture.name + ".events");
     const file = join(out, fixture.name + "." + label + ".s16le");
     writeFileSync(script, fixture.blocks + "\n" + fixture.events.map(event => event.join(" ")).join("\n") + "\n");
-    const trace = call(target, ["render", script, file]).trim().split(/\r?\n/).map(line => JSON.parse(line));
+    const trace = call(target, [fixture.checks ? "render-contract" : "render", script, file]).trim().split(/\r?\n/).map(line => JSON.parse(line));
     writeJson(fixture.name + "." + label + "-state", trace);
     const bytes = readFileSync(file);
     assert.equal(bytes.length, fixture.blocks * blockSamples * 2);
@@ -115,6 +120,15 @@ function render(target, fixture, label) {
         assert(Math.abs(trace[block].effective[parameter] - value) <= 0.001, fixture.name + " readback");
         assert(trace[block].state[5] > 0);
     }
+    for (const [block, id, expected, overridden] of fixture.checks ?? []) {
+        const actual = trace[block].parameters[parameterIndex.get(id)];
+        if (expected === null) assert.equal(actual, null);
+        else {
+            assert.equal(actual[3], overridden);
+            assert(Math.abs(actual[1] - (expected === "original" ? actual[0] : expected)) < 0.001,
+                fixture.name + " parameter " + id + " at " + block);
+        }
+    }
     if (fixture.fxRevision) assert.equal(trace.at(-1).state[6], fixture.fxRevision);
     for (const {state} of trace) assert.equal(state[8], 0, fixture.name + " engine OOM");
     const [begin, end] = fixture.signal;
@@ -124,7 +138,7 @@ function render(target, fixture, label) {
 
 // Compare stereo PCM directly in Int16 LSB. See the qualification report for
 // measured error and the reasoning behind these separate sample/RMS budgets.
-const limits = {samplePeak: 4, differenceRms: 0.5, peakDelta: 4, rmsDelta: 0.5, envelopeMs: msPerBlock};
+const limits = {samplePeak: 0, differenceRms: 0, peakDelta: 0, rmsDelta: 0, envelopeMs: msPerBlock};
 const report = {runId: run.id, limits, fixtures: {}, presets: {}};
 const audio = new Map();
 const failures = [];
@@ -134,6 +148,17 @@ for (const fixture of fixtures) {
     audio.set(fixture.name, results);
     for (let block = 0; block < fixture.blocks; block++) {
         assert.deepEqual(left.trace[block].state, right.trace[block].state, fixture.name + " state at " + block);
+        if (fixture.checks) {
+            assert.deepEqual(left.trace[block].revisions, right.trace[block].revisions);
+            left.trace[block].parameters.forEach((value, i) => {
+                const other = right.trace[block].parameters[i];
+                if (value === null || other === null) assert.equal(value, other);
+                else {
+                    assert.deepEqual(value.slice(3), other.slice(3));
+                    value.slice(0, 3).forEach((field, j) => assert(Math.abs(field - other[j]) < 0.001));
+                }
+            });
+        }
         left.trace[block].effective.forEach((value, i) => {
             const other = right.trace[block].effective[i];
             if (value === null || other === null) assert.equal(value, other);

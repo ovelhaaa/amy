@@ -1,3 +1,4 @@
+import {ParameterInspector} from "./inspector.mjs";
 import {Engine, loadAssets} from "./engine.mjs";
 import {PROFILES, DEFAULT_PROFILE, framesToMs} from "./pcm.mjs";
 import {midi, Performance, qwerty, localChannel} from "./performance.mjs";
@@ -7,14 +8,6 @@ const make = (tag, value = "") => Object.assign(document.createElement(tag), {te
 const familyName = family => family === 0 ? "FM" : "Juno";
 const patchLabel = patch => patch ? `#${patch.id} ${patch.name}` : "—";
 const fmt = value => value == null ? "—" : Number(value.toFixed(3)).toLocaleString("pt-BR");
-const descriptors = [
-    [0, "Cutoff Juno (Hz)", 20, 18000, 1],
-    [5, "Nível FM · operador 2 (índice 1)", 0, 100, 0.01],
-    [11, "Ratio FM · operador 2 (índice 1)", 0.5, 16, 0.01],
-    ["time", "Delay Time (ms)", 10, 1000, 1],
-    ["feedback", "Delay Feedback", 0, 0.95, 0.01],
-    ["mix", "Delay Mix", 0, 1, 0.01]
-];
 let manifest, state, metrics, timing, queue, rate, desiredPatch, midiAccess, input, inputId;
 let engineErrors = 0, patchError = "", dispatchTimestamp;
 let latestExport, transition;
@@ -33,9 +26,9 @@ try {
 function storeProfile() {
     try { localStorage.setItem(profileKey, profileSelect.value); } catch { /* Keep the session choice. */ }
 }
-const monitor = [], keys = [], edits = new Map(), pending = new Map();
-const echoDesired = [350, 0.4, 0];
+const monitor = [], keys = [];
 const engine = new Engine(report);
+const inspector = new ParameterInspector($("parameters"), engine, fmt);
 const keyOwners = new Map();
 const playing = new Performance(
     (...args) => engine.commandAt(dispatchTimestamp ?? performance.now(), ...args),
@@ -76,67 +69,12 @@ function selectPatch(id) {
     drawState();
 }
 
-function buildEdits() {
-    descriptors.forEach(([id, title, min, max, step], index) => {
-        const row = Object.assign(make("div"), {className: "edit"});
-        const input = Object.assign(make("input"), {type: "range", min, max, step, disabled: true});
-        const label = make("label", title);
-        label.append(input);
-        const readout = make("output");
-        row.append(label, readout);
-        const edit = {id, input, readout, value: null, requested: null, seq: null};
-        if (index < 3) {
-            const button = edit.button = make("button", "Original");
-            button.setAttribute("aria-label", `Restaurar ${title}`);
-            button.disabled = true;
-            button.onclick = () => track(engine.command("clear", id), [edit], "original");
-            row.append(button);
-        }
-        input.oninput = () => {
-            const value = Number(input.value);
-            if (index < 3) track(engine.command("edit", id, value), [edit], value);
-            else {
-                echoDesired[index - 3] = value;
-                track(engine.command("echo", ...echoDesired), [...edits.values()].slice(3), echoDesired.slice());
-            }
-        };
-        $("edits").append(row);
-        edits.set(id, edit);
-    });
-}
-
-function track(seq, group, value) {
-    if (!seq) return;
-    pending.set(seq, group);
-    group.forEach((edit, i) => {
-        edit.seq = seq;
-        edit.requested = Array.isArray(value) ? value[i] : value;
-    });
-    $("edit-state").textContent = "Aguardando confirmação";
-    drawEdits();
-}
-
-function drawEdits() {
-    const patch = manifest?.patches.find(p => p.id === state?.patch);
-    [...edits.values()].forEach((edit, index) => {
-        const isParameter = index < 3;
-        const enabled = Boolean(state && (isParameter ? patch?.parameters.includes(edit.id) : state.echo));
-        edit.value = (isParameter ? state?.effective?.[index] : state?.echo?.[index - 3]) ?? null;
-        edit.input.disabled = !enabled || !engine.accepting;
-        if (edit.button) edit.button.disabled = edit.input.disabled;
-        if (edit.requested == null && edit.value != null && edit.input !== document.activeElement)
-            edit.input.value = edit.value;
-        const requested = typeof edit.requested === "string" ? edit.requested : fmt(edit.requested);
-        edit.readout.textContent = `Solicitado ${requested} · aplicado ${fmt(edit.value)}`;
-    });
-}
-
 function drawState() {
     const applied = manifest?.patches.find(patch => patch.id === state?.patch);
     const desired = manifest?.patches.find(patch => patch.id === desiredPatch);
     $("patch-state").textContent = `Solicitado ${patchLabel(desired)} · aplicado ${patchLabel(applied)}${patchError ? " · " + patchError : ""}`;
     $("active").textContent = state ? `${state.active} ${state.active === 1 ? "nota ativa" : "notas ativas"}` : "—";
-    drawEdits();
+    inspector.draw();
     if (manifest) definitions("engine-info", [
         ["AudioContext", rate ? `${rate} Hz` : null], ["Runtime", `${manifest.profile.sampleRateHz} Hz`],
         ["Perfil", manifest.musicalProfile], ["Polifonia", String(manifest.profile.voices)],
@@ -211,7 +149,7 @@ function report(type, value) {
             $("panic").disabled = !engine.session;
             $("sustain").disabled = $("bend").disabled = !engine.accepting;
             keys.forEach(key => { key.disabled = !engine.accepting; });
-            drawEdits();
+            inspector.draw();
             break;
         case "closed":
             $("start").disabled = !manifest;
@@ -223,29 +161,21 @@ function report(type, value) {
             $("sustain").checked = false;
             $("bend").value = 0;
             for (const key of keys) key.classList.remove("pressed");
-            for (const edit of edits.values()) { edit.seq = null; edit.requested = null; }
-            pending.clear();
-            $("edit-state").textContent = "";
+            inspector.reset();
             if (!value) { state = metrics = timing = queue = rate = null; drawState(); }
             break;
         case "result": {
             playing.result(value);
-            const group = pending.get(value.seq);
-            if (group) {
-                pending.delete(value.seq);
-                if (group.some(edit => edit.seq === value.seq)) $("edit-state").textContent = value.status || "Aceito pelo runtime";
-                for (const edit of group) if (edit.seq === value.seq) edit.seq = null;
-                drawEdits();
-            } else if (value.status && engine.session?.barrier?.seq === value.seq) {
+            inspector.result(value);
+            if (value.status && engine.session?.barrier?.seq === value.seq) {
                 patchError = String(value.status);
                 drawState();
             }
             break;
         }
         case "state":
-            if (value.echo && state?.fxRevision !== value.fxRevision && ![...pending.values()].some(group => group.length === 3))
-                echoDesired.splice(0, 3, ...value.echo);
             state = value;
+            inspector.update(value);
             drawState();
             break;
         case "metrics": metrics = value; break;
@@ -412,11 +342,11 @@ window.addEventListener("blur", () => engine.panic());
 document.addEventListener("visibilitychange", () => { if (document.hidden) engine.panic(); });
 window.addEventListener("pagehide", () => engine.stop());
 
-buildEdits();
 setupKeys();
 $("sustain").disabled = $("bend").disabled = true;
 loadAssets().then(build => {
     manifest = build;
+    inspector.build(manifest.parameterContract);
     desiredPatch = manifest.patches[0].id;
     $("catalog-size").textContent = `${manifest.patches.length} patches admitidos de ${manifest.profile.romFactoryCount} entradas FM/Juno na ROM`;
     catalog();

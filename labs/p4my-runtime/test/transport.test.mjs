@@ -284,3 +284,25 @@ test("MIDI channel release preserves overlapping local keys and pedal", () => {
     assert(play.sustain.has("local"));
     assert(!play.notes.has("midi:15:60"));
 });
+test("runtime rejection clears pending ownership while a confirmed shared note releases once", () => {
+    const messages = [];
+    const engine = mockEngine(messages);
+    const play = new Performance((...args) => engine.command(...args));
+    engine.report = (type, result) => { if (type === "result") play.result(result); };
+    assert(play.on("midi", 15, 60, 100));
+    assert(play.on("local", 15, 60, 100));
+    engine.pump();
+    const first = messages[0].commands[0];
+    engine.receive({type: "ack", batch: true, epoch: first.epoch,
+        results: [{seq: first.seq, epoch: first.epoch, status: 3}]});
+    assert.equal(play.notes.size, 0);
+
+    assert(play.on("midi", 15, 60, 100));
+    assert(play.on("local", 15, 60, 100));
+    engine.pump();
+    acknowledge(engine, messages[1].commands[0], true);
+    play.off("midi");
+    assert.equal(engine.queue.pending.length, 0);
+    play.off("local");
+    assert.deepEqual(engine.queue.pending[0].args, [15, 60]);
+});

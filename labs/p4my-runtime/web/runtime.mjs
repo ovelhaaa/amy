@@ -2,7 +2,7 @@ export const profileKeys = ["sampleRateHz", "blockFrames", "channels", "voices",
     "oscillatorsPerVoice", "patchCount", "romCompatibility", "parameterCount", "v2RecordBytes", "romFactoryCount"];
 export const parameters = [0, 5, 11];
 const stateKeys = ["patch", "family", "patchState", "active", "sustain", "editRevision",
-    "fxRevision", "clipped", "oom", "generation"];
+    "fxRevision", "clipped", "oom", "generation", "patchRevision"];
 const eventKind = {on: 0, off: 1, sustain: 2, bend: 3, panic: 4, allOff: 5, soundOff: 6, mod: 7};
 export const ABI = 1;
 
@@ -32,6 +32,8 @@ export class Runtime {
         memory = new DataView(w.memory.buffer);
         w._initialize();
         this.w = w;
+        this.memory = memory;
+        this.parameterIds = Array.from({length: w.p4my_parameter_count()}, (_, i) => w.p4my_parameter_id(i));
         this.address = w.p4my_workspace();
         this.profile = Object.fromEntries(profileKeys.map((key, i) => [key, w.p4my_profile(i)]));
         this.pcm = new Int16Array(w.memory.buffer, this.address, this.profile.blockFrames * 2);
@@ -54,9 +56,13 @@ export class Runtime {
             return {id, name: this.readString(w.p4my_patch_name(id)), family: w.p4my_patch_family(id),
                 parameters: parameters.filter(p => w.p4my_patch_editable(id, p) === 1)};
         });
-        return {...build, abi: ABI, profile, patches, memoryBytes: this.bytes.length,
+        const parameterContract = {version: w.p4my_parameter_version(), descriptors: this.parameterIds.map(id => {
+            this.check(w.p4my_parameter_descriptor(id, this.address, 4096), "descriptor");
+            return JSON.parse(this.readString(this.address));
+        })};
+        return {...build, parameterContract, abi: ABI, profile, patches, memoryBytes: this.bytes.length,
             musicalProfile: "guition-editor-8", controls: [...Object.keys(eventKind),
-                "load", "edit", "clear", "echo", "state"]};
+                "load", "edit", "clear", "clearAll", "echo", "state"]};
     }
 
     check(status, action) {
@@ -71,6 +77,7 @@ export class Runtime {
         switch (type) {
             case "load": return w.p4my_load(args[0]);
             case "edit": return w.p4my_override(args[0], args[1]);
+            case "clearAll": return w.p4my_clear_overrides();
             case "clear": return w.p4my_clear_override(args[0]);
             case "echo": return w.p4my_echo(args[0], args[1], args[2]);
             case "state": return 0;
@@ -87,6 +94,20 @@ export class Runtime {
             w.p4my_effective(p, this.address) === 0 ? this.values[0] : null);
         state.echo = w.p4my_echo_state(this.address, 3) === 0 ? Array.from(this.values) : null;
         return state;
+    }
+
+    parameterState() {
+        const {address, memory, w} = this;
+        return this.parameterIds.map(id => {
+            const status = w.p4my_parameter_state(id, address);
+            if (status === 3) return null;
+            this.check(status, "parameter state");
+            return {
+                original: memory.getFloat32(address, true), applied: memory.getFloat32(address + 4, true),
+                manual: memory.getFloat32(address + 8, true), overridden: Boolean(memory.getUint32(address + 12, true)),
+                options: memory.getUint32(address + 16, true)
+            };
+        });
     }
 
     render() {

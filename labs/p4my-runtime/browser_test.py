@@ -50,7 +50,7 @@ def write_report(path, report):
 def run(args):
     options = {"profile": args.profile, "duration": args.soak, "scenario": args.scenario,
                "family": args.family, "pressure": args.pressure, "contention": args.contention,
-               "responseCycles": args.response_cycles, "velocity": args.velocity}
+               "responseCycles": args.response_cycles, "velocity": args.velocity, "gainTrace": bool(args.gain_trace)}
     report = {"status": "running", "options": options,
               "environment": {"system": platform.platform(), "processor": platform.processor(),
                               "logicalCPUs": os.cpu_count(), "headless": True},
@@ -93,6 +93,19 @@ def run(args):
                 page.wait_for_function("window.qualificationDone || window.qualificationError",
                                        timeout=(args.soak + args.response_cycles * 2 + 45) * 1000)
                 report["live"] = page.evaluate("window.qualificationDone || window.qualificationReport")
+                if args.gain_trace:
+                    trace = page.evaluate("window.gainTrace")
+                    if trace:
+                        events = []
+                        for block, kind, *values in trace["events"]:
+                            if kind == "load":
+                                events.append(f"{block} panic")
+                            if kind in ("sustain", "bend"):
+                                values = [values[0], values[2]]
+                            events.append(" ".join(map(str, [block, kind, *values])))
+                        args.gain_trace.parent.mkdir(parents=True, exist_ok=True)
+                        args.gain_trace.write_text(str(trace["blocks"]) + "\n" + "\n".join(events) + "\n",
+                                                   encoding="ascii")
                 failure = page.evaluate("window.qualificationError")
                 if failure:
                     raise AssertionError(failure)
@@ -117,6 +130,7 @@ def run(args):
 def verify_ui(page, profile):
     start, stop = page.locator("#start"), page.locator("#stop")
     phase, active = page.locator("#phase"), page.locator("#active")
+    expect(start).to_be_enabled(timeout=10000)
     page.locator("#family").select_option("1")
     page.locator("#search").fill("BRASS SET")
     expect(page.locator("#patch option")).to_have_count(1)
@@ -152,6 +166,7 @@ def verify_ui(page, profile):
     page.evaluate("dispatchEvent(new Event('blur'))")
     expect(active).to_have_text("0 notas ativas")
     page.keyboard.up("a")
+    verify_inspector(page)
     verify_midi(page, active, phase)
     stop.click()
     expect(phase).to_have_text("Parado")
@@ -160,6 +175,39 @@ def verify_ui(page, profile):
     expect(profile_select).to_have_value(profile)
     page.locator("#safe-profile").click()
     expect(profile_select).to_have_value("safe")
+
+
+def verify_inspector(page):
+    panel = page.locator("#parameters")
+    family = panel.locator("[data-control=family]")
+    group = panel.locator("[data-control=group]")
+    parameter = panel.locator("[data-control=parameter]")
+    readback = panel.locator("[data-control=readback]")
+    family.select_option("juno")
+    group.select_option("filter")
+    parameter.select_option("0")
+    expect(panel.locator("[data-control=description]")).to_contain_text("juno.filter.cutoff")
+    cutoff = panel.get_by_role("spinbutton", name="Filter cutoff (valor exato)")
+    cutoff.fill("1500")
+    cutoff.press("Tab")
+    expect(readback).to_contain_text("Aplicado 1.500")
+    expect(readback).to_contain_text("Override ativo")
+    cutoff.fill("0")
+    cutoff.press("Tab")
+    expect(readback).to_contain_text("Valor fora do domínio")
+    expect(readback).to_contain_text("Aplicado 1.500")
+    with page.expect_download() as download:
+        panel.locator("[data-control=exportJson]").click()
+    snapshot = json.loads(download.value.path().read_text(encoding="utf-8"))
+    assert snapshot["version"] == 1 and len(snapshot["parameters"]) == 61
+    first = snapshot["parameters"][0]
+    assert first["requested"] == 0 and first["state"]["applied"] == 1500 and first["state"]["overridden"]
+    panel.locator("[data-control=restore]").click()
+    expect(readback).not_to_contain_text("Override ativo")
+    group.select_option("")
+    family.select_option("fm")
+    parameter.select_option("11")
+    expect(panel.locator("[data-control=availability]")).to_have_text("Indisponível neste patch")
 
 
 def verify_midi(page, active, phase):
@@ -225,7 +273,7 @@ def continuity(page, reference, assets, profile):
         """, [fixture, base64.b64encode(pcm).decode("ascii"), profile])
         result[fixture["name"]] = metrics
         for channel in metrics:
-            assert channel["peakDifference"] <= 4 and channel["rmsDifference"] <= 0.5, result
+            assert channel["peakDifference"] == 0 and channel["rmsDifference"] == 0, result
             assert abs(channel["peak"] - channel["referencePeak"]) <= 4, result
             assert abs(channel["rms"] - channel["referenceRms"]) <= 0.5, result
     return result
@@ -249,7 +297,10 @@ if __name__ == "__main__":
     cli.add_argument("--contention", action="store_true")
     cli.add_argument("--response-cycles", type=int, default=0,
                      help="PCM response cycles; 35 cycles yield 210 measured events")
+    cli.add_argument("--gain-trace", type=Path, help="Export applied commands by render block for Native gain replay")
     args = cli.parse_args()
+    if args.gain_trace and not 0 < args.soak <= 48:
+        cli.error("gain trace requires a soak of 1–48 seconds for the offline replay bound")
     if args.soak < 0 or not 0 <= args.pressure <= 10000 or not 0 <= args.response_cycles <= 100 or (args.soak_only and not args.soak):
         cli.error("invalid duration or event pressure")
     if args.soak and args.response_cycles:
