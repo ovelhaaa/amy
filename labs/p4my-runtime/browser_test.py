@@ -50,7 +50,7 @@ def write_report(path, report):
 def run(args):
     options = {"profile": args.profile, "duration": args.soak, "scenario": args.scenario,
                "family": args.family, "pressure": args.pressure, "contention": args.contention,
-               "responseCycles": args.response_cycles}
+               "responseCycles": args.response_cycles, "velocity": args.velocity}
     report = {"status": "running", "options": options,
               "environment": {"system": platform.platform(), "processor": platform.processor(),
                               "logicalCPUs": os.cpu_count(), "headless": True},
@@ -67,12 +67,7 @@ def run(args):
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.on("response", lambda response: errors.append(f"{response.status} {response.url}")
                     if response.status >= 400 else None)
-            def console(message):
-                if message.type == "error":
-                    errors.append(message.text)
-                if message.text.startswith("Soak result"):
-                    print(message.text, flush=True)
-            page.on("console", console)
+            page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
             page.goto(url)
             manifest = page.request.get(url + "build.json").json()
             assets = url + manifest["assets"] + "/"
@@ -109,7 +104,12 @@ def run(args):
         raise
     finally:
         write_report(args.report, report)
-        print(json.dumps(report), flush=True)
+        live = report.get("live") or {}
+        metrics = live.get("metrics") or {}
+        print(json.dumps({"status": report["status"], "profile": args.profile, "path": str(args.report),
+                          "underruns": metrics.get("underruns"), "missingFrames": metrics.get("missingFrames"),
+                          "overruns": metrics.get("overruns"), "clipped": (live.get("state") or {}).get("clipped"),
+                          "error": report.get("error")}), flush=True)
         server.shutdown()
         server.server_close()
 
@@ -122,6 +122,7 @@ def verify_ui(page, profile):
     expect(page.locator("#patch option")).to_have_count(1)
     page.locator("#patch").select_option("0")
     profile_select = page.locator("#latency-profile")
+    expect(profile_select.locator("option")).to_have_count(4)
     profile_select.select_option(profile)
     start.click()
     expect(phase).to_have_text("Ativo", timeout=10000)
@@ -244,6 +245,7 @@ if __name__ == "__main__":
     cli.add_argument("--scenario", choices=("basic", "edits", "pressure", "patch", "mixed"), default="mixed")
     cli.add_argument("--family", choices=("juno", "fm", "both"), default="both")
     cli.add_argument("--pressure", type=int, default=300)
+    cli.add_argument("--velocity", type=int, choices=range(1, 128), default=56, metavar="1..127")
     cli.add_argument("--contention", action="store_true")
     cli.add_argument("--response-cycles", type=int, default=0,
                      help="PCM response cycles; 35 cycles yield 210 measured events")

@@ -187,7 +187,7 @@ function audioPerformance() {
         ["Overruns", count(metrics?.overruns)],
         ["Descartes / Panics de segurança", queue ? `${queue.dropped} / ${queue.recoveries}` : null]
     ]);
-    if (config && metrics) {
+    if (config && metrics && manifest) {
         latestExport = {schema: 1, capturedAt: new Date().toISOString(), build: manifest,
             browser: navigator.userAgent, config, sampleRate: rate, baseLatency: base, outputLatency: output,
             phase: engine.phase, queue, state, metrics, timing, transition};

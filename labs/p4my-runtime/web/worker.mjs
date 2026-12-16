@@ -5,7 +5,7 @@ import {BATCH, valid} from "./protocol.mjs";
 
 let runtime, pcmPort, profile;
 const dispatch = new Samples(), queue = new Samples(), workerDelivery = new Samples();
-const applyLatency = new Samples(), appliedToRender = new Samples();
+const dispatchToSend = new Samples(), applyLatency = new Samples(), appliedToRender = new Samples();
 let waitingToRender = [];
 let epoch = 0, sequence = 0, lastCommand = 0, blocks = 0, rejected = 0, stopped = false;
 let sumMs = 0, maxMs = 0, loadMaxMs = 0;
@@ -40,7 +40,7 @@ function render(packet) {
     if (blocks % 32 === 0) {
         send("state", {epoch, state: runtime.state(), timing: {blocks, mean: sumMs / blocks,
             p95: percentile(0.95), p99: percentile(0.99), max: maxMs, loadMax: loadMaxMs},
-            flow: {dispatch: dispatch.snapshot(), queue: queue.snapshot(), workerDelivery: workerDelivery.snapshot(),
+            flow: {dispatch: dispatch.snapshot(), dispatchToSend: dispatchToSend.snapshot(), queue: queue.snapshot(), workerDelivery: workerDelivery.snapshot(),
                 apply: applyLatency.snapshot(), appliedToRender: appliedToRender.snapshot()},
             renderedFrames: blocks * BLOCK, rejected, memory: runtime.w.memory.buffer.byteLength});
     }
@@ -63,6 +63,7 @@ function apply(cmd, received, sentAt) {
     const status = runtime.command(cmd);
     if (Number.isFinite(cmd.enqueuedAt)) {
         dispatch.add(cmd.enqueuedAt - cmd.eventAt);
+        dispatchToSend.add(sentAt - cmd.eventAt);
         queue.add(sentAt - cmd.enqueuedAt);
         workerDelivery.add(received - sentAt);
         const appliedAt = absoluteNow();

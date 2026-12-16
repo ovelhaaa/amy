@@ -11,7 +11,7 @@ async function wait(check, message) {
 
 export async function setup(assets, options = {}) {
     const {duration = 0, profile = "safe", scenario = "mixed", family = "both", pressure = 300,
-        contention = false, responseCycles = 0} = options;
+        contention = false, responseCycles = 0, velocity = 56} = options;
     const {Engine, loadAssets} = await import(assets + "engine.mjs");
     const {midi} = await import(assets + "performance.mjs");
     const {CAPACITY} = await import(assets + "protocol.mjs");
@@ -59,6 +59,8 @@ export async function setup(assets, options = {}) {
                     sampleRate: rate, baseLatency: session.context.baseLatency, outputLatency: session.context.outputLatency};
                 window.qualificationReport = report;
                 verify(response.misses.length === 0, `Undetected digital responses: ${response.misses.length}`);
+                verify(metrics?.underruns === 0 && metrics.missingFrames === 0 && metrics.overruns === 0 &&
+                    state.oom === 0, "Digital response transport stability gate");
                 await engine.stop();
                 window.qualificationDone = report;
                 return;
@@ -73,10 +75,10 @@ export async function setup(assets, options = {}) {
                         engine.patch(patchFor(scenario === "patch" ? cycle * 16 : cycle));
                         await playing();
                     }
-                    command("on", 0, 60, 96);
+                    command("on", 0, 60, velocity);
                     await active(1);
                     command("off", 0, 60);
-                    for (const note of [48, 52, 55, 59, 60, 64, 67, 72]) command("on", 0, note, 96);
+                    for (const note of [48, 52, 55, 59, 60, 64, 67, 72]) command("on", 0, note, velocity);
                     if (scenario !== "basic") command("echo", 120 + cycle % 11, 0.32, 0.3);
                     for (let step = 0; step < 4; step++) {
                         if (scenario !== "basic") {
@@ -116,7 +118,6 @@ export async function setup(assets, options = {}) {
                     queue, state, config: session.profile, quantum: metrics?.quantum, transitions,
                     baseLatency: session.context.baseLatency, outputLatency: session.context.outputLatency};
                 window.qualificationReport = report;
-                console.log("Soak result", JSON.stringify(report));
                 verify(audioSeconds >= (duration >= 300 ? 300 : duration * .90) && sustained >= cycle * .95 &&
                     metrics.underruns === 0 && metrics.missingFrames === 0 && metrics.overruns === 0 &&
                     timing.memory === manifest.memoryBytes && state.oom === 0 && state.clipped === 0 && !error,

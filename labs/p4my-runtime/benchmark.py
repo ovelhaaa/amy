@@ -31,7 +31,7 @@ def main(args):
             result_path = run / f"{profile}-{kind}.json"
             command = [sys.executable, str(HERE / "browser_test.py"), str(args.root), "--profile", profile,
                        "--scenario", args.scenario, "--family", args.family, "--pressure", str(args.pressure),
-                       "--report", str(result_path), *flags]
+                       "--velocity", str(args.velocity), "--report", str(result_path), *flags]
             if args.contention:
                 command.append("--contention")
             if args.reference and kind == "smoke":
@@ -66,5 +66,6 @@ if __name__ == "__main__":
     cli.add_argument("--scenario", choices=("basic", "edits", "pressure", "patch", "mixed"), default="mixed")
     cli.add_argument("--family", choices=("juno", "fm", "both"), default="both")
     cli.add_argument("--pressure", type=int, default=300)
+    cli.add_argument("--velocity", type=int, choices=range(1, 128), default=56, metavar="1..127")
     cli.add_argument("--contention", action="store_true")
     raise SystemExit(main(cli.parse_args()))

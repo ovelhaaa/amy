@@ -53,3 +53,15 @@ Abra [P4my Live Lab](http://localhost:8080/amy/p4my-runtime/) em Chromium. Cliqu
 Para Web MIDI, conecte o teclado ao computador, clique em **Ativar Web MIDI**, conceda acesso e selecione dispositivo e canal ou Omni. Toque oito notas, solte-as com sustain ativo e desligue sustain. Use pitch bend e observe as mensagens no monitor. Desconecte com uma tecla pressionada e confirme que a indicação de notas cai a zero. Reconecte e toque uma nova nota sem reiniciar a página. O teste físico do SMK25, a latência ponta a ponta e a comparação com o ESP32-P4 ficam pendentes.
 
 O navegador requer HTTPS ou localhost e um contexto de 48000 Hz. O GitHub Pages recebe os mesmos arquivos gerados por `stage.mjs`. Veja o [relatório E2.2](../../tools/amy-studio/docs/STUDIO_E2_2_REPORT.md) para arquitetura, métricas e qualificação.
+
+## Audio Performance
+
+O perfil é selecionado com o áudio parado e persistido neste navegador. **Usar Safe** restaura o perfil de referência. **Exportar JSON** salva a última leitura da sessão, incluindo manifesto, configuração, ocupação, clocks e latências reportadas pelo navegador. As capacidades de Performance, Balanced, Relaxed e Safe são 512, 1024, 1536 e 2048 frames a 48 kHz. O contexto precisa negociar 48 kHz. Os perfis menores estão disponíveis para avaliação experimental. Se houver interrupções recorrentes, pare o áudio e use um perfil com mais blocos.
+
+Com os assets montados em `build/live-site/amy/p4my-runtime` e Playwright instalado, execute a comparação no Chromium:
+
+```sh
+python labs/p4my-runtime/benchmark.py build/live-site build/e23-benchmark --response-cycles 35 --duration 305 --contention
+```
+
+Use `--profile safe` para restringir o ensaio, `--scenario mixed|basic|edits|pressure|patch` e `--family both|fm|juno` para selecionar a carga, `--pressure N` para definir o tamanho da rajada e `--velocity N` para calibrar a margem dos acordes. Defina `CHROMIUM` com o caminho do executável se o Playwright não tiver Chromium instalado. `--reference` aponta para a pasta `runs/<id>` do qualificador Native/WASM para verificar PCM. A matriz escreve `current.json`, um `comparison.json` por execução e relatórios por perfil e cenário. Confira o status da execução atual antes de interpretar os resultados. Para a metodologia de relógios, procedimento com SMK25 e resultados, veja o [relatório E2.3](../../tools/amy-studio/docs/STUDIO_E2_3_REPORT.md).
