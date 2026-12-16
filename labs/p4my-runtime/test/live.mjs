@@ -12,6 +12,7 @@ async function wait(check, message) {
 export async function setup(assets) {
     const {Engine, loadAssets} = await import(assets + "engine.mjs");
     const {midi} = await import(assets + "performance.mjs");
+    const {CAPACITY} = await import(assets + "protocol.mjs");
     const manifest = await loadAssets();
     const duration = Number(await (await fetch("/qualification/duration")).text());
     const start = Object.assign(document.createElement("button"), {id: "qualification-start", textContent: "Qualification"});
@@ -121,6 +122,27 @@ export async function setup(assets) {
             command("off", 0, 61);
             await active(0);
             verify(queue.dropped > 0, "Pressure gate did not drop continuous controls");
+            // Fill every slot with releases across all channels. Recovery must
+            // clear voices and latched sustain even if the final release is lost.
+            command("sustain", 0, 0, 1);
+            const chord = [48, 52, 55, 59, 60, 64, 67, 72];
+            for (const note of chord) command("on", 0, note, 96);
+            await active(8);
+            for (let i = 0; i < CAPACITY; i++) command("off", i % 16, chord[i % chord.length]);
+            command("allOff", 15);
+            await playing();
+            verify(queue.recoveries === 1 && state.active === 0 && !state.sustain, "Release recovery left held notes");
+            engine.patch(0);
+            engine.panic();
+            engine.patch(128);
+            await playing();
+            verify(state.patch === 128 && state.active === 0 && !state.sustain, "Panic lost during patch change");
+            command("on", 0, 61, 100);
+            await active(1);
+            command("on", 0, 61, 0);
+            await active(0);
+            command("edit", 11, 3.5);
+            await wait(() => state.effective[2] === 3.5, "No FM read-back after recovery");
             command("edit", 11, 4000);
             await wait(() => result?.status === "Valor fora do domínio", "Invalid edit not rejected");
             verify(state.effective[2] === 3.5, "Rejected edit changed read-back");

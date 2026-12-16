@@ -21,19 +21,21 @@ export function valid(command) {
     });
 }
 
-function priority({type, args}) {
-    if (type === "allOff" || type === "soundOff") return 4;
-    if (type === "off" || (type === "on" && args[2] === 0)) return 3;
-    if (type === "sustain" && args[2] === 0) return 2;
-    if (type === "on" || type === "sustain") return 1;
-    return 0;
+export function isRelease({type, args}) {
+    return type === "panic" || type === "allOff" || type === "soundOff" ||
+        type === "off" || (type === "on" && args[2] === 0) ||
+        (type === "sustain" && args[2] === 0);
+}
+
+function priority(command) {
+    if (isRelease(command)) return 2;
+    return Number(command.type === "on" || command.type === "sustain");
 }
 
 export class CommandQueue {
-    constructor(onDrop, onSafety) {
+    constructor(onDrop) {
         this.pending = [];
         this.onDrop = onDrop;
-        this.onSafety = onSafety;
     }
 
     clear() {
@@ -53,7 +55,6 @@ export class CommandQueue {
             }
             if (victim < 0) {
                 this.onDrop(cmd, "Fila cheia");
-                if (rank >= 2) this.onSafety();
                 return false;
             }
             this.onDrop(this.pending.splice(victim, 1)[0], "Fila cheia");
