@@ -1737,7 +1737,10 @@ void play_delta(struct delta *d) {
                     //    msynth[osc]->last_logfreq = initial_logfreq;
                     // Now we've tested that, we can reset note-off clocks.
                     AMY_UNSET(synth[osc]->note_off_clock);  // Most recent note event is not note-off.
-                    AMY_UNSET(msynth[osc]->last_filter_logfreq); // New note onset immediately snaps to target cutoff
+                    // Preserve last_filter_logfreq while filter state is hot so retrigger stays slew-limited.
+                    if (scan_max(synth[osc]->filter_delay, 2 * FILT_NUM_DELAYS) == 0) {
+                        AMY_UNSET(msynth[osc]->last_filter_logfreq);
+                    }
 
                     float initial_freq = freq_of_logfreq(initial_logfreq);
                     osc_note_on(osc, initial_freq);
@@ -1883,8 +1886,10 @@ AMY_IRAM_ATTR void hold_and_modify(uint16_t osc) {
     msynth[osc]->last_logfreq = msynth[osc]->logfreq;
     float filter_logfreq = combine_controls(ctrl_inputs, synth[osc]->filter_logfreq_coefs);
     if (filter_logfreq < MIN_FILTER_LOGFREQ)  filter_logfreq = MIN_FILTER_LOGFREQ;
-    if (synth[osc]->note_on_clock == amy_global.total_samples || !AMY_IS_SET(msynth[osc]->last_filter_logfreq)) {
-        // Initial note-on frame, initialize filter cutoff without slew-rate delay
+    if (!AMY_IS_SET(msynth[osc]->last_filter_logfreq) ||
+        (synth[osc]->note_on_clock == amy_global.total_samples &&
+         scan_max(synth[osc]->filter_delay, 2 * FILT_NUM_DELAYS) == 0)) {
+        // Initial cold note-on frame, initialize filter cutoff without slew-rate delay.
         msynth[osc]->last_filter_logfreq = filter_logfreq;
     } else {
         #define MAX_DELTA_FILTER_LOGFREQ_DOWN 3.0f

@@ -594,12 +594,13 @@ AMY_IRAM_ATTR SAMPLE dsps_biquad_f32_ansi_split_fb_once(const SAMPLE *input, SAM
     SAMPLE e = top16SMUL_a_part(F2S(2.0f) + coef[3], &ebits);  // So coef[3] = -2 + e
     SAMPLE f = top16SMUL_a_part(F2S(1.0f) - coef[4], &fbits);  // So coef[4] = 1 - f
     assert(FILTER_SCALEUP_BITS == 0);
-    bbits = nheadroom16(max_val);
+    bbits = nheadroom16(SHIFTL(MAX(state_max, max_val), 2));
     cbits = nheadroom16(SHIFTL(MAX(SHIFTL(state_max, 1), max_val), 2));
     SAMPLE max_out = 0;
     for (int i = 0 ; i < len ; i++) {
-        SAMPLE x0 = top16SMUL_after_a(a, input[i], abits, bbits);  // headroom(input[i]);
-        SAMPLE w0 = x0 + SHIFTL(x1, 1) + x2;
+        // Keep unscaled input history in w[0..1] so cutoff changes never mix old and new input gain.
+        SAMPLE x0 = input[i];
+        SAMPLE w0 = top16SMUL_after_a(a, x0 + SHIFTL(x1, 1) + x2, abits, bbits);
         SAMPLE y0 = w0 + SHIFTL(y1, 1) - y2;
         y0 = y0
             - top16SMUL_after_a(e, y1, ebits, cbits)
@@ -638,13 +639,15 @@ AMY_IRAM_ATTR SAMPLE dsps_biquad_f32_ansi_split_fb_twice_fixedzeros(const SAMPLE
     SAMPLE e = top16SMUL_a_part(F2S(2.0f) + coef[3], &ebits);  // So coef[3] = 2 + e
     SAMPLE f = top16SMUL_a_part(F2S(1.0f) - coef[4], &fbits);  // So coef[4] = 1 - f
     assert(FILTER_SCALEUP_BITS == 0);
-    bbits = nheadroom16(max_val);
+    bbits = nheadroom16(SHIFTL(MAX(state_max, max_val), 2));
     cbits = nheadroom16(SHIFTL(MAX(SHIFTL(state_max, 1), max_val), 2));
     SAMPLE max_out = 0;
     for (int i = 0 ; i < len ; i++) {
         SAMPLE x0, w0, v0;
-        x0 = top16SMUL_after_a(a, input[i], abits, bbits);  // headroom(input[i]);
-        w0 = x0 + SHIFTL(x1, 1) + x2;
+        // Keep unscaled input history in w[0..1] (matching stage 2's v[1..2]) so cutoff changes
+        // never mix old and new input gain inside the numerator delay line.
+        x0 = input[i];
+        w0 = top16SMUL_after_a(a, x0 + SHIFTL(x1, 1) + x2, abits, bbits);
         v0 = w0 + SHIFTL(v1, 1) - v2;
         v0 = v0
             - top16SMUL_after_a(e, v1, ebits, cbits)
@@ -691,8 +694,9 @@ AMY_IRAM_ATTR SAMPLE dsps_biquad_f32_ansi_split_fb_once_fixedzeros(const SAMPLE 
     SAMPLE f = F2S(1.0f) - coef[4];   // So coef[4] = 1 - f
     SAMPLE max_out = 0;
     for (int i = 0 ; i < len ; i++) {
-        SAMPLE x0 = FILT_MUL_SS(a, input[i]);
-        SAMPLE w0 = x0 + SHIFTL(x1, 1) + x2;
+        // Keep unscaled input history in w[0..1] so cutoff changes never mix old and new input gain.
+        SAMPLE x0 = input[i];
+        SAMPLE w0 = FILT_MUL_SS(a, x0 + SHIFTL(x1, 1) + x2);
         SAMPLE y0 = w0 + SHIFTL(y1, 1) - y2;
         y0 = y0 - FILT_MUL_SS(e, y1) + FILT_MUL_SS(f, y2);
         x2 = x1;
@@ -729,8 +733,10 @@ AMY_IRAM_ATTR SAMPLE dsps_biquad_f32_ansi_split_fb_twice_fixedzeros(const SAMPLE
     SAMPLE max_out = 0;
     for (int i = 0 ; i < len ; i++) {
         SAMPLE x0, w0, v0;
-        x0 = FILT_MUL_SS(a, input[i]);
-        w0 = x0 + SHIFTL(x1, 1) + x2;
+        // Keep unscaled input history in w[0..1] (matching stage 2's v[1..2]) so cutoff changes
+        // never mix old and new input gain inside the numerator delay line.
+        x0 = input[i];
+        w0 = FILT_MUL_SS(a, x0 + SHIFTL(x1, 1) + x2);
         v0 = w0 + SHIFTL(v1, 1) - v2;
         v0 = v0 - FILT_MUL_SS(e, v1) + FILT_MUL_SS(f, v2);
         w0 = v0 + SHIFTL(v1, 1) + v2;
