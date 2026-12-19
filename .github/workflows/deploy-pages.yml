@@ -68,8 +68,8 @@ jobs:
           mkdir -p docs/studio/css docs/studio/js
           cp -r tools/amy-studio/css/* docs/studio/css/
           cp -r tools/amy-studio/js/* docs/studio/js/
-          # Ensure relative script references in docs/studio/index.html
-          sed 's|/docs/enable-threads.js|../enable-threads.js|g; s|/docs/amy.js|../amy.js|g' tools/amy-studio/index.html > docs/studio/index.html
+          # Ensure relative script and P4my runtime references in docs/studio/index.html
+          sed 's|/docs/enable-threads.js|../enable-threads.js|g; s|/docs/amy.js|../amy.js|g; s|/docs/p4my-runtime/|../p4my-runtime/|g' tools/amy-studio/index.html > docs/studio/index.html
 
       - name: Studio browser smoke with rebuilt WASM
         run: |
@@ -96,6 +96,13 @@ jobs:
           cmake --build build/pages-p4my --target p4my_browser --parallel 2
           node labs/p4my-runtime/stage.mjs build/pages-p4my/p4my_browser.wasm docs/p4my-runtime
           CHROMIUM="$(command -v google-chrome)" python labs/p4my-runtime/browser_test.py docs --path p4my-runtime
+
+      - name: P4my Studio Reference integration test in Chromium
+        run: |
+          PORT=3146 node tools/amy-studio/server.js &
+          server=$!
+          trap 'kill "$server"' EXIT
+          CHROMIUM="$(command -v google-chrome)" STUDIO_URL=http://localhost:3146/docs/studio/index.html python tools/amy-studio/test/p4my_integration.py
 
       - name: Verify the site artifact
         run: |
