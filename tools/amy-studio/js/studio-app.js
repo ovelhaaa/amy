@@ -73,6 +73,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   state.notify('init');
   function unlock(event) {
+    if (window.__studioActiveBackend && window.__studioActiveBackend !== 'legacy') return;
+    if (event.target?.closest?.('#studioModeBar')) return;
     if (!event.isTrusted || event.repeat) return;
     if (!bridge.isPlaying) bridge.startAudio();
     else if (state.error) state.applyFullPatch();
@@ -692,6 +694,7 @@ function renderHudScenes() {
 // ══════════════════════════════════════════════════════════
 function setupGlobalShortcuts() {
   window.addEventListener('keydown', (e) => {
+    if (window.__studioActiveBackend && window.__studioActiveBackend !== 'legacy') return;
     // Ignore keystrokes when typing in inputs or textareas
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
 

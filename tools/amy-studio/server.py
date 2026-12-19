@@ -10,6 +10,19 @@ import os
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 
 class AMYStudioRequestHandler(SimpleHTTPRequestHandler):
+    extensions_map = {
+        **SimpleHTTPRequestHandler.extensions_map,
+        '.mjs': 'application/javascript; charset=utf-8',
+        '.wasm': 'application/wasm',
+    }
+
+    def translate_path(self, req_path):
+        clean = req_path.split('?', 1)[0]
+        if clean.startswith('/docs/'):
+            docs_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../docs'))
+            return os.path.join(docs_root, clean[len('/docs/'):].lstrip('/'))
+        return super().translate_path(req_path)
+
     def end_headers(self):
         # Enable Cross-Origin Isolation for AudioWorklet & SharedArrayBuffer
         self.send_header('Access-Control-Allow-Origin', '*')

@@ -99,6 +99,7 @@ class StudioKeyboardController {
 
   setupEventListeners() {
     window.addEventListener('keydown', (e) => {
+      if (window.__studioActiveBackend && window.__studioActiveBackend !== 'legacy') return;
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
 
@@ -119,6 +120,7 @@ class StudioKeyboardController {
     });
 
     window.addEventListener('keyup', (e) => {
+      if (window.__studioActiveBackend && window.__studioActiveBackend !== 'legacy') return;
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
 
       if (this.keyMap.hasOwnProperty(e.code)) {
