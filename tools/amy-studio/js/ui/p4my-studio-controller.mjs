@@ -3,6 +3,7 @@ import {LegacyAmyBackend} from "../backends/legacy-amy-backend.mjs";
 import {P4myReferenceBackend} from "../backends/p4my-reference-backend.mjs";
 import {V2_LIMITATIONS} from "../backends/v2-preset.mjs";
 import {P4myEditorView} from "./p4my-editor-view.mjs";
+import {JUNO_EDITORIAL_CATEGORIES, getJunoEditorialMeta} from "./juno-editorial-tags.mjs";
 
 const QWERTY_KEYS = "awsedftgyhujkolp";
 const LOCAL_CHANNEL = 15;
@@ -37,7 +38,9 @@ class P4myStudioController {
         this.keyButtons = [];
         this.keyOwners = new Map();
         this.familyFilter = "";
+        this.categoryFilter = "";
         this.searchText = "";
+        this.keyboardOpen = true;
         this.pendingV2Import = null;
         this.diagDefs = new Map();
         this.telemetryTimer = null;
@@ -152,6 +155,17 @@ class P4myStudioController {
         };
         this.el("p4StopBtn").onclick = () => this.backend?.stop?.();
         this.el("p4PanicBtn").onclick = () => this.backend?.panic?.();
+        const dockPanic = this.el("p4DockPanicBtn");
+        if (dockPanic) dockPanic.onclick = () => this.backend?.panic?.();
+        const kbdToggle = this.el("p4KeyboardToggle");
+        if (kbdToggle) {
+            kbdToggle.onclick = () => {
+                this.keyboardOpen = !this.keyboardOpen;
+                this.el("p4Keyboard").hidden = !this.keyboardOpen;
+                kbdToggle.setAttribute("aria-expanded", String(this.keyboardOpen));
+                kbdToggle.classList.toggle("active", this.keyboardOpen);
+            };
+        }
         this.el("p4DiagToggle").onclick = () => {
             this.diagOpen = !this.diagOpen;
             this.el("p4DiagnosticsDrawer").hidden = !this.diagOpen;
@@ -165,6 +179,16 @@ class P4myStudioController {
         };
 
         // Patch catalog navigation
+        const catSelect = this.el("p4CategorySelect");
+        if (catSelect) {
+            for (const cat of JUNO_EDITORIAL_CATEGORIES) {
+                catSelect.add(new Option(`Cat: ${cat}`, cat));
+            }
+            catSelect.onchange = e => {
+                this.categoryFilter = e.target.value;
+                this.renderCatalog();
+            };
+        }
         this.el("p4SearchInput").oninput = e => {
             this.searchText = e.target.value;
             this.renderCatalog();
@@ -172,6 +196,11 @@ class P4myStudioController {
         for (const btn of this.root.querySelectorAll("[data-p4-family]")) {
             btn.onclick = () => {
                 this.familyFilter = btn.dataset.p4Family;
+                if (this.familyFilter === "0") {
+                    this.categoryFilter = "";
+                    if (catSelect) catSelect.value = "";
+                }
+                if (catSelect) catSelect.hidden = this.familyFilter === "0";
                 for (const other of this.root.querySelectorAll("[data-p4-family]")) {
                     other.classList.toggle("active", other === btn);
                 }
@@ -245,7 +274,7 @@ class P4myStudioController {
                 return;
             }
             if (event.repeat || event.ctrlKey || event.altKey || event.metaKey ||
-                event.target.closest?.("input, select, textarea, [contenteditable]")) return;
+                event.target.closest?.("input, select, textarea, [contenteditable], [role='slider'], [role='switch'], [role='radio']")) return;
             const ch = /^Key([A-Z])$/.exec(event.code)?.[1]?.toLowerCase();
             const idx = ch ? QWERTY_KEYS.indexOf(ch) : -1;
             if (idx >= 0) {
@@ -401,6 +430,8 @@ class P4myStudioController {
         this.el("p4StartBtn").disabled = hasSession || !hasManifest;
         this.el("p4StopBtn").disabled = !hasSession;
         this.el("p4PanicBtn").disabled = !hasSession;
+        const dockPanic = this.el("p4DockPanicBtn");
+        if (dockPanic) dockPanic.disabled = !hasSession;
         this.el("p4ProfileSelect").disabled = hasSession;
         this.el("p4SafeProfileBtn").disabled = hasSession;
         this.el("p4ExportV2Btn").disabled = !accepting;
@@ -415,9 +446,14 @@ class P4myStudioController {
     filteredPatches() {
         const query = this.searchText.trim().toLocaleLowerCase();
         const patches = this.backend?.getPatches?.() ?? [];
-        return patches.filter(p =>
-            (!this.familyFilter || String(p.family) === this.familyFilter) &&
-            p.name.toLocaleLowerCase().includes(query));
+        return patches.filter(p => {
+            if (this.familyFilter && String(p.family) !== this.familyFilter) return false;
+            if (this.categoryFilter) {
+                const meta = p.family === 1 ? getJunoEditorialMeta(p.id) : null;
+                if (!meta || meta.category !== this.categoryFilter) return false;
+            }
+            return p.name.toLocaleLowerCase().includes(query);
+        });
     }
 
     renderCatalog() {
@@ -455,13 +491,25 @@ class P4myStudioController {
         const patches = backend.getPatches();
         const applied = patches.find(p => p.id === backend.state?.patch);
         const desired = patches.find(p => p.id === backend.desiredPatch);
-        this.el("p4ActivePatchChip").textContent = applied
-            ? `#${applied.id} ${applied.name} · ${familyLabel(applied.family)}`
+        const currentFamily = applied?.family ?? desired?.family ?? 1;
+        const titleEl = this.el("p4DesignerTitle");
+        if (titleEl) {
+            titleEl.textContent = currentFamily === 0 ? "P4my · FM Editor" : "P4my · Juno Sound Designer";
+        }
+        const meta = applied?.family === 1 ? getJunoEditorialMeta(applied.id) : null;
+        const patchText = applied
+            ? `#${applied.id} ${applied.name} · ${familyLabel(applied.family)}${meta ? ` · ${meta.bank}` : ""}`
             : (desired ? `Solicitado #${desired.id} ${desired.name}` : "—");
+        const patchTextEl = this.el("p4ActivePatchText");
+        if (patchTextEl) patchTextEl.textContent = patchText;
+        else this.el("p4ActivePatchChip").textContent = patchText;
+
         const states = backend.getAllParameterStates();
         const descriptors = backend.getParameterDescriptors();
         const patchOverrides = states ? states.filter((s, i) => s?.overridden && descriptors[i]?.scope === "patch").length : 0;
         const sessionOverrides = states ? states.filter((s, i) => s?.overridden && descriptors[i]?.scope === "session").length : 0;
+        const unsavedDot = this.el("p4UnsavedDot");
+        if (unsavedDot) unsavedDot.hidden = patchOverrides === 0;
         this.el("p4OverrideChip").textContent = `${patchOverrides} patch · ${sessionOverrides} sessão`;
         this.el("p4ResetAllBtn").disabled = !backend.accepting || patchOverrides === 0;
         const activeCount = backend.state?.active ?? null;
@@ -472,7 +520,9 @@ class P4myStudioController {
     refreshEditor(changedIds = null) {
         const backend = this.backend;
         if (!backend || backend.id !== BACKEND_MODES.P4MY || !this.editorView) return;
-        const family = backend.state?.family ?? backend.getPatches().find(p => p.id === backend.desiredPatch)?.family ?? 1;
+        const patches = backend.getPatches();
+        const patchInfo = patches.find(p => p.id === (backend.state?.patch ?? backend.desiredPatch)) ?? null;
+        const family = backend.state?.family ?? patchInfo?.family ?? 1;
         let changedIndices = null;
         if (Array.isArray(changedIds) && this.editorView.builtFamily === family) {
             changedIndices = changedIds
@@ -484,7 +534,8 @@ class P4myStudioController {
             states: backend.getAllParameterStates(),
             requests: backend.parameterRequests,
             accepting: backend.accepting,
-            changedIndices
+            changedIndices,
+            patchInfo
         });
     }
 
@@ -627,6 +678,7 @@ class P4myStudioController {
             ["PCM interval méd / máx", c?.pcmDeliveryIntervalMs ? `${fmt(c.pcmDeliveryIntervalMs.mean)} / ${fmt(c.pcmDeliveryIntervalMs.max)} ms` : "—"],
             ["Serialização (full/delta/skip)", ser ? `${ser.fullSnapshots} / ${ser.deltaSnapshots} / ${ser.skippedSnapshots} (${ser.totalEntriesSent} ent.)` : "—"],
             ["DOM méd / máx · LongTasks", `${ms(uiMetrics?.meanMs)} / ${ms(uiMetrics?.maxMs)} · ${c?.longTasks?.count ?? 0}`],
+            ["SVG vis. méd / máx (n)", `${ms(uiMetrics?.visMeanMs)} / ${ms(uiMetrics?.visMaxMs)} (${uiMetrics?.visUpdates ?? 0})`],
             ["Controles coalescidos", String(d.coalescedControls ?? 0)],
             ["Memória WASM", d.timing ? `${d.timing.memory / 1048576} MiB` : "—"]
         ]);

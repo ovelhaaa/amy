@@ -896,8 +896,8 @@
       <div class="p4-brand">
         <div class="p4-logo">P4</div>
         <div>
-          <h2>P4my Studio <span class="p4-tag">Reference · Experimental</span></h2>
-          <div class="p4-sub">Runtime compartilhado ESP32-P4 · guition-editor-8 · 48 kHz / 256 / 8 vozes</div>
+          <h2><span id="p4DesignerTitle">P4my · Juno Sound Designer</span> <span class="p4-tag">Reference</span></h2>
+          <div id="p4DesignerSubtitle" class="p4-sub">Runtime ESP32-P4 · guition-editor-8 · 48 kHz / 256 / 8 vozes · Contract v1</div>
         </div>
       </div>
       <div class="p4-actions">
@@ -925,14 +925,18 @@
           <button type="button" data-p4-family="1">Juno</button>
           <button type="button" data-p4-family="0">FM</button>
         </div>
-        <input id="p4SearchInput" class="p4-input" type="search" placeholder="Buscar patch…" aria-label="Buscar patch">
+        <select id="p4CategorySelect" class="p4-select p4-cat-select" aria-label="Categoria Juno (factory_catalog.inc)" title="Categorias espelhadas de factory_catalog.inc em tabela local separada">
+          <option value="">Categoria: Todas</option>
+        </select>
+        <input id="p4SearchInput" class="p4-input p4-search-input" type="search" placeholder="Buscar patch…" aria-label="Buscar patch">
         <button type="button" id="p4PrevPatch" class="p4-btn small" aria-label="Patch anterior">←</button>
         <select id="p4PatchSelect" class="p4-select p4-patch-select" aria-label="Patch factory"></select>
         <button type="button" id="p4NextPatch" class="p4-btn small" aria-label="Próximo patch">→</button>
       </div>
       <div class="p4-patch-identity">
-        <span id="p4ActivePatchChip" class="p4-chip orange">—</span>
+        <span id="p4ActivePatchChip" class="p4-chip orange"><span id="p4UnsavedDot" class="p4-unsaved-dot" hidden aria-label="Alterações não salvas"></span><span id="p4ActivePatchText">—</span></span>
         <span id="p4OverrideChip" class="p4-chip">0 patch · 0 sessão</span>
+        <span id="p4CompareChip" class="p4-chip p4-chip-muted" title="Comparação A/B nativa (edit::State.compare) ainda não está exposta na ABI v1 do runtime. Use Restaurar patch ou exportação V2.">A/B: ABI v1</span>
         <button type="button" id="p4ResetAllBtn" class="p4-btn small" disabled>Restaurar patch</button>
         <button type="button" id="p4ExportV2Btn" class="p4-btn small" disabled title="Exportar snapshot V2 (envelope JSON)">Exportar V2</button>
         <button type="button" id="p4ExportV2BinBtn" class="p4-btn small" disabled title="Exportar registro binário bruto de 160 bytes">V2 .p4v2</button>
@@ -944,7 +948,7 @@
     </div>
 
     <div id="p4V2Preview" class="p4-v2-preview" hidden>
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
         <strong>Validação de Snapshot V2 (160 bytes)</strong>
         <div style="display:flex;gap:6px;">
           <button type="button" id="p4V2ConfirmBtn" class="p4-btn small primary" disabled>Confirmar Restauração</button>
@@ -985,22 +989,24 @@
 
     <div id="p4EditorGrid" class="p4-editor-grid" aria-label="Editor contextual de parâmetros"></div>
 
-    <div class="p4-performance-dock" aria-label="Performance e teclado">
+    <div id="p4PerformanceDock" class="p4-performance-dock" aria-label="Performance e teclado">
       <div class="p4-perf-row">
         <div class="p4-perf-controls">
           <strong style="color:var(--p4-orange-hi);" id="p4ActiveNotes">—</strong>
           <label>Oitava <select id="p4OctaveSelect" class="p4-select"></select></label>
-          <label>Velocity <input id="p4VelocityInput" class="p4-input" type="number" min="1" max="127" value="100" style="width:62px;"></label>
-          <label><input id="p4SustainToggle" type="checkbox" style="accent-color:var(--p4-orange);" disabled> Sustain</label>
+          <label>Velocity <input id="p4VelocityInput" class="p4-input" type="number" min="1" max="127" value="100" style="width:58px;"></label>
+          <label class="p4-sustain-label"><input id="p4SustainToggle" type="checkbox" disabled> Sustain</label>
           <label>Bend <input id="p4BendRange" type="range" min="-8192" max="8191" value="0" disabled></label>
           <label>Mod <input id="p4ModRange" type="range" min="0" max="127" value="0" disabled></label>
         </div>
         <div class="p4-midi-bar">
           <button type="button" id="p4MidiEnableBtn" class="p4-btn small">Web MIDI</button>
-          <select id="p4MidiDeviceSelect" class="p4-select" style="min-width:140px;" disabled aria-label="Dispositivo MIDI"></select>
+          <select id="p4MidiDeviceSelect" class="p4-select p4-midi-device" disabled aria-label="Dispositivo MIDI"></select>
           <select id="p4MidiChannelSelect" class="p4-select" aria-label="Canal MIDI"><option value="">Omni</option></select>
           <span id="p4MidiStatus" class="p4-chip">Desativado</span>
           <span id="p4MidiLast" class="p4-midi-last">—</span>
+          <button type="button" id="p4KeyboardToggle" class="p4-btn small p4-kbd-toggle" aria-expanded="true" aria-controls="p4Keyboard">Teclado</button>
+          <button type="button" id="p4DockPanicBtn" class="p4-btn small panic" disabled aria-label="Panic (todas as notas off)">Panic</button>
         </div>
       </div>
       <div id="p4Keyboard" class="p4-keyboard" aria-label="Teclado virtual P4my"></div>
