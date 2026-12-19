@@ -134,6 +134,7 @@ export async function setup(assets, options = {}) {
                 const audioSeconds = session.context.currentTime - audioStart;
                 const elapsedSeconds = (performance.now() - chrono) / 1000;
                 const report = {audioSeconds, elapsedSeconds, cycle, sustained, rate, observedPeak, metrics, timing,
+                    comm: engine.getCommunicationMetrics(),
                     queue, state, clippingByPatch, config: session.profile, quantum: metrics?.quantum, transitions,
                     baseLatency: session.context.baseLatency, outputLatency: session.context.outputLatency};
                 if (gainTrace) {

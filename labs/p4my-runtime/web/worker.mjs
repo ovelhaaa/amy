@@ -1,35 +1,126 @@
 import {ABI, Runtime} from "./runtime.mjs";
 import {BLOCK, RATE, sameProfile} from "./pcm.mjs";
-import {absoluteNow, Samples} from "./timing.mjs";
-import {BATCH, valid} from "./protocol.mjs";
+import {absoluteNow, Samples, TimingStats} from "./timing.mjs";
+import {BATCH, FM_ALGORITHM_PARAM_ID, valid} from "./protocol.mjs";
 
-let runtime, pcmPort, profile, lastParameterRevision, trace;
+let runtime, pcmPort, profile, lastParameterRevision, lastParameters = null, trace;
 const dispatch = new Samples(), queue = new Samples(), workerDelivery = new Samples();
 const dispatchToSend = new Samples(), applyLatency = new Samples(), appliedToRender = new Samples();
+const dspRenderStats = new TimingStats(0.02, 1000);
+const commandApplyStats = new TimingStats(0.02, 500);
+const parameterReadStats = new TimingStats(0.02, 500);
+const snapshotBuildStats = new TimingStats(0.02, 500);
+const postMessageStats = new TimingStats(0.02, 500);
+const serialization = {
+    fullSnapshots: 0,
+    deltaSnapshots: 0,
+    skippedSnapshots: 0,
+    totalEntriesSent: 0,
+    lastPayloadEntries: 0
+};
 let waitingToRender = [];
 let epoch = 0, sequence = 0, lastCommand = 0, blocks = 0, rejected = 0, stopped = false;
 let sumMs = 0, maxMs = 0, loadMaxMs = 0;
-const histogram = new Uint32Array(201); // 0.05 ms buckets, final bucket >= 10 ms.
-const send = (type, fields = {}) => postMessage({type, ...fields});
 
-function readState() {
+function send(type, fields = {}, transfer = undefined) {
+    const start = performance.now();
+    const payload = {type, sentAt: absoluteNow(), ...fields};
+    if (transfer?.length) postMessage(payload, transfer);
+    else postMessage(payload);
+    postMessageStats.add(performance.now() - start);
+}
+
+function sameParamState(a, b) {
+    if (a === b) return true;
+    if (!a || !b) return false;
+    return a.original === b.original &&
+        a.applied === b.applied &&
+        a.manual === b.manual &&
+        a.overridden === b.overridden &&
+        a.options === b.options;
+}
+
+function readState({forceFull = false, touchedIds = null} = {}) {
+    const buildStart = performance.now();
     const state = runtime.state();
     const revision = [state.patchRevision, state.editRevision, state.fxRevision, state.echo?.[0]].join();
-    if (revision !== lastParameterRevision && state.patchState === 0) {
-        state.parameters = runtime.parameterState();
-        lastParameterRevision = revision;
+    if (state.patchState !== 0) {
+        snapshotBuildStats.add(performance.now() - buildStart);
+        return state;
     }
+    const needsRead = forceFull || !lastParameters || revision !== lastParameterRevision || (touchedIds && touchedIds.size > 0);
+    if (!needsRead) {
+        serialization.skippedSnapshots++;
+        serialization.lastPayloadEntries = 0;
+        snapshotBuildStats.add(performance.now() - buildStart);
+        return state;
+    }
+    const readStart = performance.now();
+    if (forceFull || !lastParameters || !touchedIds || touchedIds.size === 0) {
+        const full = runtime.parameterState();
+        parameterReadStats.add(performance.now() - readStart);
+        lastParameters = full;
+        lastParameterRevision = revision;
+        state.parameterMode = "full";
+        state.parameters = full;
+        serialization.fullSnapshots++;
+        serialization.totalEntriesSent += full.length;
+        serialization.lastPayloadEntries = full.length;
+    } else {
+        const entries = runtime.parameterStateFor(touchedIds);
+        parameterReadStats.add(performance.now() - readStart);
+        const delta = [];
+        for (const [index, next] of entries) {
+            if (!sameParamState(lastParameters[index], next)) {
+                lastParameters[index] = next;
+                delta.push([index, next]);
+            }
+        }
+        lastParameterRevision = revision;
+        if (delta.length) {
+            state.parameterMode = "delta";
+            state.parameterDelta = delta;
+            serialization.deltaSnapshots++;
+            serialization.totalEntriesSent += delta.length;
+            serialization.lastPayloadEntries = delta.length;
+        } else {
+            state.parameterMode = "none";
+            serialization.skippedSnapshots++;
+            serialization.lastPayloadEntries = 0;
+        }
+    }
+    snapshotBuildStats.add(performance.now() - buildStart);
     return state;
 }
 
-function percentile(fraction) {
-    const target = Math.ceil(blocks * fraction);
-    let accumulated = 0;
-    for (let i = 0; i < histogram.length; i++) {
-        accumulated += histogram[i];
-        if (accumulated >= target) return i === histogram.length - 1 ? maxMs : (i + 1) * 0.05;
-    }
-    return 0;
+function workerMetrics() {
+    const render = dspRenderStats.snapshot();
+    return {
+        timing: {
+            blocks,
+            mean: blocks ? sumMs / blocks : 0,
+            p95: render?.p95 ?? 0,
+            p99: render?.p99 ?? 0,
+            max: maxMs,
+            loadMax: loadMaxMs
+        },
+        comm: {
+            dspRenderMs: render,
+            commandApplyMs: commandApplyStats.snapshot(),
+            parameterReadMs: parameterReadStats.snapshot(),
+            snapshotBuildMs: snapshotBuildStats.snapshot(),
+            postMessageMs: postMessageStats.snapshot(),
+            serialization: {...serialization}
+        },
+        flow: {
+            dispatch: dispatch.snapshot(),
+            dispatchToSend: dispatchToSend.snapshot(),
+            queue: queue.snapshot(),
+            workerDelivery: workerDelivery.snapshot(),
+            apply: applyLatency.snapshot(),
+            appliedToRender: appliedToRender.snapshot()
+        }
+    };
 }
 
 function render(packet) {
@@ -39,8 +130,8 @@ function render(packet) {
     const elapsed = performance.now() - start;
     blocks++;
     sumMs += elapsed;
-    maxMs = Math.max(maxMs, elapsed);
-    histogram[Math.min(histogram.length - 1, Math.floor(elapsed * 20))]++;
+    if (elapsed > maxMs) maxMs = elapsed;
+    dspRenderStats.add(elapsed);
     packet.epoch = epoch;
     packet.sequence = sequence++;
     packet.sentAt = absoluteNow();
@@ -48,11 +139,15 @@ function render(packet) {
     waitingToRender.length = 0;
     pcmPort.postMessage(packet, [packet.pcm.buffer]);
     if (blocks % 32 === 0) {
-        send("state", {epoch, state: readState(), timing: {blocks, mean: sumMs / blocks,
-            p95: percentile(0.95), p99: percentile(0.99), max: maxMs, loadMax: loadMaxMs},
-            flow: {dispatch: dispatch.snapshot(), dispatchToSend: dispatchToSend.snapshot(), queue: queue.snapshot(), workerDelivery: workerDelivery.snapshot(),
-                apply: applyLatency.snapshot(), appliedToRender: appliedToRender.snapshot()},
-            renderedFrames: blocks * BLOCK, rejected, memory: runtime.w.memory.buffer.byteLength});
+        const metrics = workerMetrics();
+        send("state", {
+            epoch,
+            state: readState(),
+            ...metrics,
+            renderedFrames: blocks * BLOCK,
+            rejected,
+            memory: runtime.w.memory.buffer.byteLength
+        });
     }
 }
 
@@ -63,14 +158,48 @@ function fail(error) {
     pcmPort?.close();
 }
 
-function apply(cmd, received, sentAt) {
+function noteTouched(cmd, touchedIds) {
+    if (cmd.type === "clearAll" || cmd.type === "restoreV2" || cmd.type === "state" || cmd.type === "load" || cmd.type === "panic") {
+        return true;
+    }
+    if (cmd.type === "edit" || cmd.type === "clear") {
+        const id = cmd.args[0];
+        if (id === FM_ALGORITHM_PARAM_ID) return true;
+        touchedIds.add(id);
+        if (id === 0) {
+            touchedIds.add(51);
+            touchedIds.add(54);
+        }
+    } else if (cmd.type === "echo") {
+        touchedIds.add(64);
+        touchedIds.add(65);
+        touchedIds.add(66);
+    }
+    return false;
+}
+
+function apply(cmd, received, sentAt, touchedIds, transferList) {
     if (!valid(cmd) || cmd.epoch !== epoch || cmd.seq <= lastCommand) {
         rejected++;
-        return {seq: cmd?.seq, epoch: cmd?.epoch, status: "Geração ou comando inválido"};
+        return {result: {seq: cmd?.seq, epoch: cmd?.epoch, status: "Geração ou comando inválido"}, forceFull: false};
     }
     lastCommand = cmd.seq;
     const start = performance.now();
-    const status = runtime.command(cmd);
+    let status, v2Bytes = null;
+    if (cmd.type === "saveV2") {
+        const saved = runtime.saveOverridesV2();
+        status = saved.status;
+        if (status === 0 && saved.bytes) {
+            v2Bytes = saved.bytes;
+            transferList?.push(v2Bytes.buffer);
+        }
+    } else if (cmd.type === "restoreV2") {
+        status = runtime.restoreOverridesV2(cmd.bytes instanceof Uint8Array ? cmd.bytes : new Uint8Array(cmd.bytes || []));
+    } else {
+        status = runtime.command(cmd);
+    }
+    const elapsed = performance.now() - start;
+    commandApplyStats.add(elapsed);
     if (Number.isFinite(cmd.enqueuedAt)) {
         dispatch.add(cmd.enqueuedAt - cmd.eventAt);
         dispatchToSend.add(sentAt - cmd.eventAt);
@@ -81,12 +210,18 @@ function apply(cmd, received, sentAt) {
         // Bound per-block sampling even during command bursts.
         if (!status && waitingToRender.length < BATCH) waitingToRender.push(appliedAt);
     }
-    if (cmd.type === "load") loadMaxMs = Math.max(loadMaxMs, performance.now() - start);
+    if (cmd.type === "load") loadMaxMs = Math.max(loadMaxMs, elapsed);
     if (status) rejected++;
-    if ((status === 4 || status === 5) && !["edit", "clear", "clearAll", "echo"].includes(cmd.type)) throw Error(`P4my ${cmd.type} (${status})`);
+    if ((status === 4 || status === 5) && !["edit", "clear", "clearAll", "echo", "saveV2", "restoreV2"].includes(cmd.type)) {
+        throw Error(`P4my ${cmd.type} (${status})`);
+    }
+    const forceFull = !status && touchedIds ? noteTouched(cmd, touchedIds) : false;
     const result = {seq: cmd.seq, epoch, status};
-    if (trace && !status) result.applied = [blocks, cmd.type, ...cmd.args];
-    return result;
+    if (v2Bytes) result.v2Bytes = v2Bytes;
+    if (trace && !status && cmd.type !== "saveV2" && cmd.type !== "restoreV2") {
+        result.applied = [blocks, cmd.type, ...cmd.args];
+    }
+    return {result, forceFull};
 }
 
 function reset(cmd) {
@@ -98,12 +233,18 @@ function reset(cmd) {
     epoch = cmd.epoch;
     sequence = 0;
     lastParameterRevision = undefined;
+    lastParameters = null;
     waitingToRender.length = 0;
     const started = performance.now();
     pcmPort.postMessage({type: "reset", epoch, transition: cmd.type});
     if (cmd.type !== "panic") runtime.check(runtime.command({type: "panic", args: []}), "panic");
-    const result = apply(cmd);
-    send("ack", {results: [result], epoch, state: readState(), barrierMs: performance.now() - started});
+    const {result} = apply(cmd);
+    send("ack", {
+        results: [result],
+        epoch,
+        state: readState({forceFull: true}),
+        barrierMs: performance.now() - started
+    });
 }
 
 onmessage = ({data}) => {
@@ -140,8 +281,17 @@ onmessage = ({data}) => {
             if (data.type === "barrier") reset(data.command);
             if (data.type === "batch" && data.commands.length <= BATCH) {
                 const received = absoluteNow();
-                const results = data.commands.map(cmd => apply(cmd, received, data.sentAt));
-                send("ack", {results, batch: true, epoch, state: readState()});
+                const touchedIds = new Set();
+                const transferList = [];
+                let forceFull = false;
+                const results = data.commands.map(cmd => {
+                    const outcome = apply(cmd, received, data.sentAt, touchedIds, transferList);
+                    if (outcome.forceFull) forceFull = true;
+                    return outcome.result;
+                });
+                const readOpts = forceFull ? {forceFull: true} : (touchedIds.size ? {touchedIds} : {});
+                const state = readState(readOpts);
+                send("ack", {results, batch: true, epoch, state}, transferList);
             }
         }
     } catch (error) {

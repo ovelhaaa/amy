@@ -1,12 +1,36 @@
 import {CommandQueue, isRelease} from "./protocol.mjs";
 import {RATE, pcmProfile, framesToMs} from "./pcm.mjs";
-import {absoluteNow, audioClock, Samples} from "./timing.mjs";
+import {absoluteNow, audioClock, Samples, TimingStats} from "./timing.mjs";
 import {ABI, PARAMETER_CONTRACT_VERSION} from "./runtime.mjs";
 
 const label = {
     1: "Runtime indisponível", 2: "Valor fora do domínio", 3: "Recurso indisponível no patch",
-    4: "Falha do engine", 5: "Capacidade do runtime excedida"
+    4: "Falha do engine", 5: "Capacidade do runtime excedida", 6: "Registro V2 inválido"
 };
+
+export function applyParameterUpdate(current, state) {
+    if (!state) return {snapshot: current, changedIndices: null};
+    if (state.parameterMode === "full" && Array.isArray(state.parameters)) {
+        const snapshot = state.parameters.slice();
+        return {snapshot, changedIndices: snapshot.map((_, i) => i)};
+    }
+    if (state.parameterMode === "delta" && Array.isArray(state.parameterDelta) && Array.isArray(current)) {
+        const snapshot = current.slice();
+        const changedIndices = [];
+        for (const [index, entry] of state.parameterDelta) {
+            if (index >= 0 && index < snapshot.length) {
+                snapshot[index] = entry;
+                changedIndices.push(index);
+            }
+        }
+        return {snapshot, changedIndices};
+    }
+    if (Array.isArray(state.parameters)) {
+        const snapshot = state.parameters.slice();
+        return {snapshot, changedIndices: snapshot.map((_, i) => i)};
+    }
+    return {snapshot: current, changedIndices: null};
+}
 
 export function validateManifest(manifest) {
     if (!manifest || manifest.abi !== ABI) throw Error("Versão de assets incompatível");
@@ -56,7 +80,97 @@ export class Engine {
         this.seq = 0;
         this.dropped = 0;
         this.recoveries = 0;
+        this.parameterSnapshot = null;
+        this.pendingRequests = new Map();
+        this.mainPostMessageMs = new TimingStats(0.02, 500);
+        this.ackDeliveryMs = new TimingStats(0.05, 500);
+        this.longTasks = {count: 0, totalMs: 0, maxMs: 0};
+        this.lastWorkerComm = null;
+        this.lastPcmInterval = null;
         this.queue = new CommandQueue((cmd, reason) => this.reject(cmd, reason));
+    }
+
+    startLongTaskObserver(session) {
+        if (typeof PerformanceObserver !== "function") return;
+        try {
+            const observer = new PerformanceObserver(list => {
+                for (const entry of list.getEntries()) {
+                    const dur = entry.duration;
+                    if (Number.isFinite(dur) && dur >= 0) {
+                        this.longTasks.count++;
+                        this.longTasks.totalMs += dur;
+                        if (dur > this.longTasks.maxMs) this.longTasks.maxMs = dur;
+                    }
+                }
+            });
+            observer.observe({entryTypes: ["longtask"]});
+            session.longTaskObserver = observer;
+        } catch { /* longtask entryType may be unavailable in some environments. */ }
+    }
+
+    settleRequest(seq, outcome) {
+        const pending = this.pendingRequests.get(seq);
+        if (!pending) return;
+        clearTimeout(pending.timer);
+        this.pendingRequests.delete(seq);
+        pending.resolve(outcome);
+    }
+
+    rejectPendingRequests(reason) {
+        for (const [seq, pending] of this.pendingRequests) {
+            clearTimeout(pending.timer);
+            pending.resolve({seq, epoch: this.epoch, status: reason, v2Bytes: null});
+        }
+        this.pendingRequests.clear();
+    }
+
+    saveV2(timeoutMs = 3000) {
+        return this.requestCommand("saveV2", [], timeoutMs);
+    }
+
+    restoreV2(bytes, timeoutMs = 3000) {
+        if (!(bytes instanceof Uint8Array)) {
+            return Promise.resolve({seq: undefined, epoch: this.epoch, status: "Registro V2 inválido"});
+        }
+        return this.requestCommand("restoreV2", [], timeoutMs, {bytes: bytes.slice()});
+    }
+
+    requestCommand(type, args, timeoutMs = 3000, extra = {}) {
+        if (!this.accepting) {
+            return Promise.resolve({seq: undefined, epoch: this.epoch, status: "Runtime indisponível"});
+        }
+        return new Promise(resolve => {
+            const enqueuedAt = absoluteNow();
+            const command = {type, args, ...extra, seq: ++this.seq, epoch: this.epoch, eventAt: enqueuedAt, enqueuedAt};
+            if (!this.queue.push(command)) {
+                resolve({seq: command.seq, epoch: command.epoch, status: "Fila cheia"});
+                return;
+            }
+            const timer = setTimeout(() => {
+                if (this.pendingRequests.has(command.seq)) {
+                    this.pendingRequests.delete(command.seq);
+                    resolve({seq: command.seq, epoch: command.epoch, status: "Tempo limite aguardando confirmação"});
+                }
+            }, timeoutMs);
+            this.pendingRequests.set(command.seq, {resolve, timer});
+            if (!this.scheduled) {
+                this.scheduled = true;
+                queueMicrotask(() => {
+                    this.scheduled = false;
+                    this.pump();
+                });
+            }
+        });
+    }
+
+    getCommunicationMetrics() {
+        return {
+            worker: this.lastWorkerComm,
+            mainPostMessageMs: this.mainPostMessageMs.snapshot(),
+            ackDeliveryMs: this.ackDeliveryMs.snapshot(),
+            pcmDeliveryIntervalMs: this.lastPcmInterval,
+            longTasks: {...this.longTasks}
+        };
     }
 
     status(value) {
@@ -66,6 +180,7 @@ export class Engine {
 
     reject(command, message) {
         this.dropped++;
+        this.settleRequest(command?.seq, {...command, status: message, v2Bytes: null});
         this.report("result", {...command, status: message});
     }
 
@@ -82,6 +197,12 @@ export class Engine {
         const session = {inFlight: null, abort: new AbortController(), initialPatch: patch, profile,
             delivery: new Samples()};
         this.session = session;
+        this.mainPostMessageMs.reset();
+        this.ackDeliveryMs.reset();
+        this.longTasks = {count: 0, totalMs: 0, maxMs: 0};
+        this.lastWorkerComm = null;
+        this.lastPcmInterval = null;
+        this.startLongTaskObserver(session);
         this.status("Iniciando");
         session.timer = setTimeout(() => {
             if (this.session === session) this.fail("Tempo limite ao inicializar o áudio");
@@ -114,13 +235,15 @@ export class Engine {
                     this.confirmPlaying(session);
                 }
                 if (data.type === "metrics" && data.epoch === this.epoch) {
+                    if (data.pcmDeliveryInterval) this.lastPcmInterval = data.pcmDeliveryInterval;
                     if (data.delivery && context.state === "running") {
                         const estimated = audioClock(context) + framesToMs(data.delivery.frame) - data.delivery.sentAt;
                         // The render clock is sampled at quantum granularity. Keep signed
                         // residuals within a quantum as zero and discard stale correlations.
                         if (estimated >= -framesToMs(data.quantum)) session.delivery.add(Math.max(0, estimated));
                     }
-                    this.report("metrics", {...data, transportEstimate: session.delivery.snapshot()});
+                    this.report("metrics", {...data, transportEstimate: session.delivery.snapshot(),
+                        comm: this.getCommunicationMetrics()});
                     if (data.rebufferFrames >= RATE) fail("Fluxo PCM interrompido por mais de um segundo");
                 }
                 if (data.type === "error") fail(data.message);
@@ -182,15 +305,29 @@ export class Engine {
             this.fail(data.state?.oom ? `${data.message} · OOM ${data.state.oom}` : data.message);
             return;
         }
+        if (Number.isFinite(data.sentAt)) {
+            this.ackDeliveryMs.add(Math.max(0, absoluteNow() - data.sentAt));
+        }
         const session = this.session;
         if (data.type === "ack") {
             if (data.batch && session.inFlight && data.results[0]?.seq === session.inFlight.seq &&
                 data.results[0]?.epoch === session.inFlight?.epoch) session.inFlight = null;
             if (data.epoch === this.epoch) {
-                if (data.state) this.report("state", data.state);
+                if (data.state) {
+                    const updated = applyParameterUpdate(this.parameterSnapshot, data.state);
+                    this.parameterSnapshot = updated.snapshot;
+                    if (updated.changedIndices) {
+                        data.state.parameters = this.parameterSnapshot;
+                        data.state.changedIndices = updated.changedIndices;
+                    }
+                    this.report("state", data.state);
+                }
                 for (const result of data.results) {
-                    if (result.epoch === this.epoch)
-                        this.report("result", {...result, status: label[result.status] || result.status});
+                    if (result.epoch === this.epoch) {
+                        const formatted = {...result, status: label[result.status] || result.status};
+                        this.settleRequest(result.seq, formatted);
+                        this.report("result", formatted);
+                    }
                 }
                 const result = data.results.find(result => result.seq === session.barrier?.seq);
                 if (result) {
@@ -206,13 +343,24 @@ export class Engine {
             }
             this.pump();
         } else if (data.type === "state" && data.epoch === this.epoch) {
-            this.report("state", data.state);
-            this.report("timing", data);
+            if (data.comm) this.lastWorkerComm = data.comm;
+            if (data.state) {
+                const updated = applyParameterUpdate(this.parameterSnapshot, data.state);
+                this.parameterSnapshot = updated.snapshot;
+                if (updated.changedIndices) {
+                    data.state.parameters = this.parameterSnapshot;
+                    data.state.changedIndices = updated.changedIndices;
+                }
+                this.report("state", data.state);
+            }
+            this.report("timing", {...data, comm: this.getCommunicationMetrics()});
         }
     }
 
     prepareBarrier(type, args, phase, requestedAt = performance.now()) {
         this.epoch++;
+        this.parameterSnapshot = null;
+        this.rejectPendingRequests("Geração invalidada");
         this.queue.clear();
         const session = this.session;
         session.primed = session.applied = false;
@@ -305,7 +453,9 @@ export class Engine {
         if (!session.inFlight && this.accepting && this.queue.pending.length) {
             const commands = this.queue.take();
             session.inFlight = {...commands[0], count: commands.length};
+            const sendStart = performance.now();
             session.worker.postMessage({type: "batch", commands, sentAt: absoluteNow()});
+            this.mainPostMessageMs.add(performance.now() - sendStart);
         }
         this.reportQueue();
     }
@@ -326,8 +476,11 @@ export class Engine {
         if (!session) return;
         this.session = null;
         session.abort.abort();
+        session.longTaskObserver?.disconnect();
         clearTimeout(session.timer);
         this.epoch++;
+        this.parameterSnapshot = null;
+        this.rejectPendingRequests("Sessão encerrada");
         this.queue.clear();
         this.report("reset");
         session.node?.disconnect();

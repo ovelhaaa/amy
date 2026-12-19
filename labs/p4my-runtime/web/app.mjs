@@ -37,8 +37,62 @@ const playing = new Performance(
         if (owner === "ui") $("sustain").checked = false;
     });
 
+const defMaps = new Map();
+let engineInfoBuilt = false;
+let lastEngineRate = null;
+let uiDirty = false;
+let uiRaf = null;
+let lastUiFlushAt = 0;
+let uiUpdates = 0;
+let uiStartAt = performance.now();
+let domUpdateMaxMs = 0;
+let domUpdateSumMs = 0;
+const UI_MIN_INTERVAL_MS = 100; // Cap non-critical telemetry redraws at 10 Hz.
+
 function definitions(id, pairs) {
-    $(id).replaceChildren(...pairs.flatMap(([title, value]) => [make("dt", title), make("dd", value ?? "—")]));
+    const start = performance.now();
+    let entry = defMaps.get(id);
+    if (!entry) {
+        const container = $(id);
+        const map = new Map();
+        const nodes = [];
+        for (const [title, value] of pairs) {
+            const dt = make("dt", title);
+            const dd = make("dd", value ?? "—");
+            map.set(title, dd);
+            nodes.push(dt, dd);
+        }
+        container.replaceChildren(...nodes);
+        defMaps.set(id, {map, keys: pairs.map(([t]) => t)});
+    } else {
+        for (const [title, value] of pairs) {
+            const text = value ?? "—";
+            const dd = entry.map.get(title);
+            if (dd && dd.textContent !== text) dd.textContent = text;
+        }
+    }
+    const elapsed = performance.now() - start;
+    domUpdateSumMs += elapsed;
+    if (elapsed > domUpdateMaxMs) domUpdateMaxMs = elapsed;
+}
+
+function scheduleTelemetryDraw() {
+    uiDirty = true;
+    if (uiRaf !== null) return;
+    uiRaf = requestAnimationFrame(() => {
+        uiRaf = null;
+        if (!uiDirty) return;
+        const now = performance.now();
+        if (now - lastUiFlushAt < UI_MIN_INTERVAL_MS) {
+            setTimeout(() => { if (uiDirty) scheduleTelemetryDraw(); }, Math.max(0, UI_MIN_INTERVAL_MS - (now - lastUiFlushAt)));
+            return;
+        }
+        uiDirty = false;
+        lastUiFlushAt = now;
+        uiUpdates++;
+        diagnostics();
+        audioPerformance();
+    });
 }
 
 function catalog() {
@@ -75,12 +129,16 @@ function drawState() {
     $("patch-state").textContent = `Solicitado ${patchLabel(desired)} · aplicado ${patchLabel(applied)}${patchError ? " · " + patchError : ""}`;
     $("active").textContent = state ? `${state.active} ${state.active === 1 ? "nota ativa" : "notas ativas"}` : "—";
     inspector.draw();
-    if (manifest) definitions("engine-info", [
-        ["AudioContext", rate ? `${rate} Hz` : null], ["Runtime", `${manifest.profile.sampleRateHz} Hz`],
-        ["Perfil", manifest.musicalProfile], ["Polifonia", String(manifest.profile.voices)],
-        ["Backend", "P4my WASM / AudioWorklet"], ["Build", manifest.revision.slice(0, 12)],
-        ["ROM", manifest.romSha256.slice(0, 12)], ["WASM", manifest.wasmSha256.slice(0, 12)]
-    ]);
+    if (manifest && (!engineInfoBuilt || lastEngineRate !== rate)) {
+        engineInfoBuilt = true;
+        lastEngineRate = rate;
+        definitions("engine-info", [
+            ["AudioContext", rate ? `${rate} Hz` : null], ["Runtime", `${manifest.profile.sampleRateHz} Hz`],
+            ["Perfil", manifest.musicalProfile], ["Polifonia", String(manifest.profile.voices)],
+            ["Backend", "P4my WASM / AudioWorklet"], ["Build", manifest.revision.slice(0, 12)],
+            ["ROM", manifest.romSha256.slice(0, 12)], ["WASM", manifest.wasmSha256.slice(0, 12)]
+        ]);
+    }
 }
 
 const ms = value => Number.isFinite(value) ? `${fmt(value)} ms` : null;
@@ -132,9 +190,16 @@ function audioPerformance() {
         ["Descartes / Panics de segurança", queue ? `${queue.dropped} / ${queue.recoveries}` : null]
     ]);
     if (config && metrics && manifest) {
-        latestExport = {schema: 1, capturedAt: new Date().toISOString(), build: manifest,
+        const elapsedS = Math.max(0.001, (performance.now() - uiStartAt) / 1000);
+        latestExport = {schema: 2, capturedAt: new Date().toISOString(), build: manifest,
             browser: navigator.userAgent, config, sampleRate: rate, baseLatency: base, outputLatency: output,
-            phase: engine.phase, queue, state, metrics, timing, transition};
+            phase: engine.phase, queue, state, metrics, timing, transition,
+            communication: {
+                ...engine.getCommunicationMetrics(),
+                uiUpdateHz: uiUpdates / elapsedS,
+                domUpdateMeanMs: uiUpdates ? domUpdateSumMs / uiUpdates : 0,
+                domUpdateMaxMs
+            }};
     }
     $("export-performance").disabled = !latestExport;
 }
@@ -185,9 +250,11 @@ function report(type, value) {
         case "rate": rate = value; drawState(); break;
         case "error": engineErrors++; $("error").hidden = false; $("error").textContent = value; break;
     }
-    if (["metrics", "phase", "closed", "rate", "error"].includes(type)) {
+    if (["phase", "closed", "rate", "error"].includes(type)) {
         diagnostics();
         audioPerformance();
+    } else if (type === "metrics") {
+        scheduleTelemetryDraw();
     }
 }
 

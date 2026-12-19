@@ -1,5 +1,6 @@
 export const CAPACITY = 128;
 export const BATCH = 16;
+export const FM_ALGORITHM_PARAM_ID = 57;
 
 // Each command has a sequence, a transport generation, a type and numeric arguments.
 const schema = {
@@ -7,7 +8,7 @@ const schema = {
     sustain: [[0, 15], [0, 0], [0, 1]], bend: [[0, 15], [0, 0], [-8192, 8191]],
     allOff: [[0, 15]], soundOff: [[0, 15]], mod: [[0, 15], [0, 0], [0, 127]],
     panic: [], load: [[0, 65535]], edit: [[0, 0xffffffff], null], clear: [[0, 0xffffffff]], clearAll: [],
-    echo: [null, null, null], state: []
+    echo: [null, null, null], saveV2: [], restoreV2: [], state: []
 };
 export function valid(command) {
     if (!command || !Object.hasOwn(schema, command.type) ||
@@ -64,4 +65,68 @@ export class CommandQueue {
     }
 
     take() { return this.pending.splice(0, BATCH); }
+}
+
+// Coalesces continuous non-topology interactive control movements over a short
+// window while always preserving final values on flush() and never delaying
+// notes, releases, sustain, panic, patch switches, resets, topology, or V2 ops.
+export function coalesceKey(type, args) {
+    if (type === "edit" && args[0] !== FM_ALGORITHM_PARAM_ID) return `edit:${args[0]}`;
+    if (type === "bend") return `bend:${args[0]}`;
+    if (type === "mod") return `mod:${args[0]}`;
+    if (type === "echo") return "echo";
+    return null;
+}
+
+export class ControlCoalescer {
+    constructor(send, {intervalMs = 16, schedule = fn => setTimeout(fn, intervalMs), cancel = id => clearTimeout(id), onCoalesced = () => {}} = {}) {
+        this.send = send;
+        this.intervalMs = intervalMs;
+        this.schedule = schedule;
+        this.cancel = cancel;
+        this.onCoalesced = onCoalesced;
+        this.pending = new Map();
+        this.timer = null;
+        this.coalescedCount = 0;
+    }
+
+    enqueue(type, ...args) {
+        const key = coalesceKey(type, args);
+        if (!key) {
+            // Preserve causal order relative to any pending edit before critical/discrete events.
+            if (this.pending.size) this.flush();
+            return this.send(type, ...args);
+        }
+        if (this.pending.has(key)) {
+            this.coalescedCount++;
+            this.onCoalesced(key, this.pending.get(key));
+        }
+        this.pending.set(key, {type, args});
+        if (this.timer === null) {
+            this.timer = this.schedule(() => {
+                this.timer = null;
+                this.flush();
+            });
+        }
+        return key;
+    }
+
+    flush() {
+        if (this.timer !== null) {
+            this.cancel(this.timer);
+            this.timer = null;
+        }
+        if (!this.pending.size) return [];
+        const entries = [...this.pending.values()];
+        this.pending.clear();
+        return entries.map(({type, args}) => this.send(type, ...args));
+    }
+
+    clear() {
+        if (this.timer !== null) {
+            this.cancel(this.timer);
+            this.timer = null;
+        }
+        this.pending.clear();
+    }
 }

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {BLOCK, PROFILES, pcmProfile, sameProfile, PcmFifo} from "../web/pcm.mjs";
-import {BATCH, CAPACITY, CommandQueue, valid} from "../web/protocol.mjs";
-import {Samples} from "../web/timing.mjs";
-import {Engine} from "../web/engine.mjs";
+import {BATCH, CAPACITY, CommandQueue, ControlCoalescer, FM_ALGORITHM_PARAM_ID, valid} from "../web/protocol.mjs";
+import {Samples, TimingStats} from "../web/timing.mjs";
+import {Engine, applyParameterUpdate} from "../web/engine.mjs";
 import {midi, Performance} from "../web/performance.mjs";
 
 for (const profile of Object.values(PROFILES)) {
@@ -305,4 +305,85 @@ test("runtime rejection clears pending ownership while a confirmed shared note r
     assert.equal(engine.queue.pending.length, 0);
     play.off("local");
     assert.deepEqual(engine.queue.pending[0].args, [15, 60]);
+});
+
+test("TimingStats tracks mean, p95, p99, min and max with fixed buckets", () => {
+    const stats = new TimingStats(0.1, 100);
+    assert.equal(stats.snapshot(), null);
+    for (let i = 1; i <= 100; i++) stats.add(i * 0.05); // 0.05..5.0 ms
+    stats.add(NaN);
+    stats.add(-2);
+    const snap = stats.snapshot();
+    assert.equal(snap.count, 100);
+    assert(Math.abs(snap.min - 0.05) < 1e-9);
+    assert(Math.abs(snap.max - 5.0) < 1e-9);
+    assert(Math.abs(snap.mean - 2.525) < 1e-6);
+    assert(snap.p95 >= 4.7 && snap.p95 <= 4.9);
+    assert(snap.p99 >= 4.9 && snap.p99 <= 5.0);
+    stats.reset();
+    assert.equal(stats.snapshot(), null);
+});
+
+test("ControlCoalescer merges continuous edits, flushes final value, and never delays releases or topology", () => {
+    const sent = [];
+    const coalesced = [];
+    let scheduled = null;
+    const coalescer = new ControlCoalescer((type, ...args) => sent.push([type, ...args]), {
+        schedule: fn => { scheduled = fn; return 1; },
+        cancel: () => { scheduled = null; },
+        onCoalesced: key => coalesced.push(key)
+    });
+    coalescer.enqueue("edit", 0, 400);
+    coalescer.enqueue("edit", 0, 800);
+    coalescer.enqueue("edit", 0, 1200);
+    assert.equal(coalesced.length, 2);
+    assert.equal(sent.length, 0);
+    // Topology edit flushes pending continuous edit first and executes immediately.
+    coalescer.enqueue("edit", FM_ALGORITHM_PARAM_ID, 5);
+    assert.deepEqual(sent, [["edit", 0, 1200], ["edit", 57, 5]]);
+    // Release never coalesces.
+    coalescer.enqueue("bend", 0, 0, 100);
+    coalescer.enqueue("bend", 0, 0, 200);
+    coalescer.enqueue("off", 0, 60);
+    assert.deepEqual(sent.slice(2), [["bend", 0, 0, 200], ["off", 0, 60]]);
+    // Timer flush delivers final echo value.
+    coalescer.enqueue("echo", 120, 0.3, 0.2);
+    coalescer.enqueue("echo", 180, 0.4, 0.25);
+    assert(scheduled);
+    scheduled();
+    assert.deepEqual(sent.at(-1), ["echo", 180, 0.4, 0.25]);
+});
+
+test("applyParameterUpdate reconciles full and delta snapshots accurately", () => {
+    const full = Array.from({length: 61}, (_, i) => ({original: i, applied: i, manual: i, overridden: false, options: 0}));
+    const r1 = applyParameterUpdate(null, {parameterMode: "full", parameters: full});
+    assert.equal(r1.snapshot.length, 61);
+    assert.equal(r1.changedIndices.length, 61);
+    const updated0 = {original: 0, applied: 1500, manual: 1500, overridden: true, options: 0};
+    const r2 = applyParameterUpdate(r1.snapshot, {parameterMode: "delta", parameterDelta: [[0, updated0], [60, null]]});
+    assert.deepEqual(r2.changedIndices, [0, 60]);
+    assert.deepEqual(r2.snapshot[0], updated0);
+    assert.equal(r2.snapshot[60], null);
+    assert.equal(r2.snapshot[1].applied, 1);
+    const r3 = applyParameterUpdate(r2.snapshot, {parameterMode: "none"});
+    assert.equal(r3.changedIndices, null);
+    assert.equal(r3.snapshot, r2.snapshot);
+});
+
+test("saveV2/restoreV2 RPC settles on matching ACK and rejects on generation reset", async () => {
+    const messages = [];
+    const engine = mockEngine(messages);
+    const p1 = engine.saveV2(500);
+    engine.pump();
+    const cmd1 = messages.at(-1).commands[0];
+    const bytes = new Uint8Array(160).fill(7);
+    engine.receive({type: "ack", batch: true, epoch: cmd1.epoch, results: [{seq: cmd1.seq, epoch: cmd1.epoch, status: 0, v2Bytes: bytes}]});
+    const res1 = await p1;
+    assert.equal(res1.status, 0);
+    assert.equal(res1.v2Bytes.byteLength, 160);
+    const p2 = engine.restoreV2(bytes, 500);
+    engine.panic();
+    const res2 = await p2;
+    assert.equal(res2.status, "Geração invalidada");
+    clearTimeout(engine.session.timer);
 });
