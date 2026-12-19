@@ -75,7 +75,7 @@ def main():
         # 13. Export V2 snapshot (JSON envelope)
         with page.expect_download() as dl:
             page.locator("#p4ExportV2Btn").click()
-        v2_bytes = dl.value.path().read_bytes()
+        v2_bytes = pathlib.Path(dl.value.path()).read_bytes()
         v2_json = json.loads(v2_bytes)
         assert v2_json["format"] == "p4my-v2-snapshot" and v2_json["patchId"] == 0 and v2_json["overrideCount"] == 2
 

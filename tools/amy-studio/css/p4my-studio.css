@@ -140,6 +140,15 @@ body.mode-p4my #performanceHudOverlay {
   display: none !important;
 }
 
+#p4myWorkspace input[type="range"],
+#p4myWorkspace input[type="checkbox"] {
+  accent-color: var(--p4-orange);
+}
+
+#p4myWorkspace input[type="range"] {
+  background: #403a34;
+}
+
 #p4myWorkspace * {
   user-select: auto;
 }

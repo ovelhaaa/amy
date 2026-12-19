@@ -82,6 +82,9 @@ class P4myStudioController {
         try {
             await this.manager.switchMode(mode);
         } catch (error) {
+            if (mode === BACKEND_MODES.P4MY && this.manager.active) {
+                this.handleModeChange({mode, backend: this.manager.active});
+            }
             this.showError(`Falha ao inicializar modo ${mode}: ${error.message || error}`);
         } finally {
             this.btnLegacy.disabled = false;
@@ -394,7 +397,8 @@ class P4myStudioController {
         dot.classList.toggle("active", phase === "Ativo");
         dot.classList.toggle("error", phase === "Erro");
 
-        this.el("p4StartBtn").disabled = hasSession;
+        const hasManifest = Boolean(this.backend?.manifest);
+        this.el("p4StartBtn").disabled = hasSession || !hasManifest;
         this.el("p4StopBtn").disabled = !hasSession;
         this.el("p4PanicBtn").disabled = !hasSession;
         this.el("p4ProfileSelect").disabled = hasSession;

@@ -13,7 +13,7 @@ with sync_playwright() as playwright:
     page.route("https://fonts.googleapis.com/**", lambda r: r.fulfill(body="", content_type="text/css"))
     page.goto(os.getenv("STUDIO_URL", "http://localhost:3145/"))
     page.wait_for_function("!!window.amy_module")
-    page.mouse.click(5, 5)
+    page.locator("header.app-header").click(position={"x": 5, "y": 5})
     page.wait_for_timeout(800)
     print(browser.version, page.locator("#audioStatusText").inner_text(), errors, flush=True)
     page.wait_for_function("amyAudioBridge.isPlaying", timeout=6000)
