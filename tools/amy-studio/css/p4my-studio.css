@@ -419,8 +419,8 @@ body.mode-p4my #performanceHudOverlay {
 }
 
 .p4-patch-select {
-  min-width: 230px;
-  max-width: 340px;
+  min-width: 185px;
+  max-width: 280px;
   flex: 1;
 }
 
@@ -849,7 +849,7 @@ body.mode-p4my #performanceHudOverlay {
 }
 
 .p4-search-input {
-  width: 140px;
+  width: 120px;
 }
 
 .p4-unsaved-dot {
@@ -884,13 +884,20 @@ body.mode-p4my #performanceHudOverlay {
   display: none;
 }
 
-/* Override sticky dock on desktop >= 1024px */
+/* Non-overlapping docked performance strip (normal flow so full-page captures and mouse drags never get occluded) */
 @media (min-width: 1024px) and (min-height: 600px) {
+  #p4myWorkspace {
+    gap: 8px;
+    padding: 8px 14px 12px;
+  }
   .p4-performance-dock {
-    position: sticky;
-    bottom: 6px;
-    z-index: 40;
-    box-shadow: 0 -4px 16px rgba(27, 25, 23, 0.24);
+    position: relative;
+    z-index: 10;
+    padding: 8px 12px;
+    gap: 7px;
+  }
+  .p4-keyboard {
+    height: 76px;
   }
 }
 
@@ -969,12 +976,12 @@ body.mode-p4my #performanceHudOverlay {
 .p4j-grid {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
   align-items: stretch;
 }
 
-.p4j-mod-dco    { grid-column: span 3; }
-.p4j-mod-mixer  { grid-column: span 3; }
+.p4j-mod-dco    { grid-column: span 2; }
+.p4j-mod-mixer  { grid-column: span 4; }
 .p4j-mod-filter { grid-column: span 6; }
 .p4j-mod-adsr   { grid-column: span 6; }
 .p4j-mod-lfo    { grid-column: span 3; }
@@ -1052,8 +1059,24 @@ body.mode-p4my #performanceHudOverlay {
   flex: 1;
 }
 
-.p4j-fader-strip.compact {
-  flex: 0 0 auto;
+.p4j-adsr-body .p4j-fader-strip {
+  justify-content: space-between;
+}
+
+.p4j-adsr-body .p4c-fader-track {
+  height: 82px !important;
+}
+
+.p4j-mod-mixer .p4c-fader-track {
+  height: 112px !important;
+}
+
+.p4j-mod-dco .p4j-knob-row {
+  flex-direction: column;
+}
+
+.p4j-mod-adsr .p4v-adsr-svg {
+  max-height: 138px;
 }
 
 .p4j-pan-wrap {
@@ -1077,10 +1100,9 @@ body.mode-p4my #performanceHudOverlay {
 }
 
 .p4j-adsr-body {
-  display: grid;
-  grid-template-columns: auto minmax(220px, 1fr);
-  gap: 10px;
-  align-items: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   flex: 1;
 }
 
@@ -1200,13 +1222,13 @@ body.mode-p4my #performanceHudOverlay {
 }
 
 .p4c-knob-card.size-sm {
-  min-width: 78px;
-  flex: 1 1 78px;
+  min-width: 82px;
+  flex: 1 1 82px;
 }
 
 .p4c-fader-card {
-  min-width: 58px;
-  flex: 1 1 58px;
+  min-width: 56px;
+  flex: 1 1 56px;
   padding: 6px 5px;
 }
 
@@ -1530,9 +1552,10 @@ body.mode-p4my #performanceHudOverlay {
 
 .p4v-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 2px 6px;
   font-family: 'JetBrains Mono', monospace;
   font-size: 9px;
   font-weight: 700;
@@ -1649,6 +1672,9 @@ body.mode-p4my #performanceHudOverlay {
   .p4j-mod-dco    { grid-column: span 3; }
   .p4j-mod-mixer  { grid-column: span 4; }
   .p4j-mod-filter { grid-column: span 5; }
+  .p4j-mod-adsr   { grid-column: span 6; }
+  .p4j-mod-lfo    { grid-column: span 3; }
+  .p4j-mod-route  { grid-column: span 3; }
   .p4j-filter-body {
     grid-template-columns: 1fr;
   }

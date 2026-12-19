@@ -187,7 +187,7 @@ export class P4myEditorView {
         dcoNote.textContent = "Forma de onda definida pelo patch factory (contrato v1 não expõe troca direta de onda).";
         const dcoKnobs = document.createElement("div");
         dcoKnobs.className = "p4j-knob-row";
-        if (this.byId.has(24)) dcoKnobs.append(this.registerWidget(createRotaryKnob(this.byId.get(24), this.callbacks, {size: "md", label: "Pulse Width"})));
+        if (this.byId.has(24)) dcoKnobs.append(this.registerWidget(createRotaryKnob(this.byId.get(24), this.callbacks, {size: "md", label: "PWM"})));
         if (this.byId.has(25)) dcoKnobs.append(this.registerWidget(createRotaryKnob(this.byId.get(25), this.callbacks, {size: "md", label: "Detune"})));
         dcoMod.append(originBar, dcoKnobs, dcoNote);
 
@@ -307,7 +307,7 @@ export class P4myEditorView {
         const sessRow = document.createElement("div");
         sessRow.className = "p4j-knob-row";
         if (this.byId.has(64)) sessRow.append(this.registerWidget(createRotaryKnob(this.byId.get(64), this.callbacks, {size: "sm", label: "Time"})));
-        if (this.byId.has(65)) sessRow.append(this.registerWidget(createRotaryKnob(this.byId.get(65), this.callbacks, {size: "sm", label: "Feedback"})));
+        if (this.byId.has(65)) sessRow.append(this.registerWidget(createRotaryKnob(this.byId.get(65), this.callbacks, {size: "sm", label: "Fdbk"})));
         if (this.byId.has(66)) sessRow.append(this.registerWidget(createRotaryKnob(this.byId.get(66), this.callbacks, {size: "sm", label: "Mix"})));
         sessBox.append(sessCap, sessRow);
 
