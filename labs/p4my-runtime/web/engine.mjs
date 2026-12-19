@@ -1,19 +1,41 @@
 import {CommandQueue, isRelease} from "./protocol.mjs";
 import {RATE, pcmProfile, framesToMs} from "./pcm.mjs";
 import {absoluteNow, audioClock, Samples} from "./timing.mjs";
-import {ABI} from "./runtime.mjs";
+import {ABI, PARAMETER_CONTRACT_VERSION} from "./runtime.mjs";
 
 const label = {
     1: "Runtime indisponível", 2: "Valor fora do domínio", 3: "Recurso indisponível no patch",
     4: "Falha do engine", 5: "Capacidade do runtime excedida"
 };
 
-export async function loadAssets() {
-    const response = await fetch(new URL("./build.json", import.meta.url));
-    if (!response.ok) throw Error(`Manifesto HTTP ${response.status}`);
-    const manifest = await response.json();
-    if (manifest.abi !== ABI) throw Error("Versão de assets incompatível");
+export function validateManifest(manifest) {
+    if (!manifest || manifest.abi !== ABI) throw Error("Versão de assets incompatível");
+    const contract = manifest.parameterContract;
+    if (!contract || contract.version !== PARAMETER_CONTRACT_VERSION || !Array.isArray(contract.descriptors)) {
+        throw Error("Versão do Parameter Contract incompatível");
+    }
+    const patchCount = contract.descriptors.filter(d => d.scope === "patch").length;
+    const sessionCount = contract.descriptors.filter(d => d.scope === "session").length;
+    if (contract.totalCount !== undefined && contract.totalCount !== contract.descriptors.length) {
+        throw Error("Contagem total do Parameter Contract divergente");
+    }
+    if (contract.patchParameterCount !== undefined && contract.patchParameterCount !== patchCount) {
+        throw Error("Contagem de parâmetros de patch divergente");
+    }
+    if (contract.sessionParameterCount !== undefined && contract.sessionParameterCount !== sessionCount) {
+        throw Error("Contagem de parâmetros de sessão divergente");
+    }
+    if (patchCount !== manifest.profile?.parameterCount ||
+        patchCount + sessionCount !== contract.descriptors.length) {
+        throw Error("Manifesto de capacidades inconsistente com o perfil");
+    }
     return manifest;
+}
+
+export async function loadAssets(baseUrl = import.meta.url) {
+    const response = await fetch(new URL("./build.json", baseUrl));
+    if (!response.ok) throw Error(`Manifesto HTTP ${response.status}`);
+    return validateManifest(await response.json());
 }
 
 async function loadModule(manifest, signal) {

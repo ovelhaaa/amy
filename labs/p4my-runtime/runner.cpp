@@ -40,9 +40,16 @@ bool manifest() {
         }
         std::cout << "]}";
     }
-    std::cout << "],\"parameterContract\":{\"version\":" << p4my_parameter_version() << ",\"descriptors\":[";
+    const uint32_t total_params = p4my_parameter_count();
+    const uint32_t patch_params = p4my_profile(P4MY_PARAM_COUNT);
+    const uint32_t session_params = total_params >= patch_params ? total_params - patch_params : 0;
+    std::cout << "],\"parameterContract\":{\"version\":" << p4my_parameter_version()
+              << ",\"totalCount\":" << total_params
+              << ",\"patchParameterCount\":" << patch_params
+              << ",\"sessionParameterCount\":" << session_params
+              << ",\"descriptors\":[";
     char descriptor[1024];
-    for (uint32_t i = 0; i < p4my_parameter_count(); ++i) {
+    for (uint32_t i = 0; i < total_params; ++i) {
         if (!ok(p4my_parameter_descriptor(p4my_parameter_id(i), descriptor, sizeof(descriptor)))) return false;
         std::cout << (i ? "," : "") << descriptor;
     }

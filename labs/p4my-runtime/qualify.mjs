@@ -72,8 +72,21 @@ assert.equal(a.patches.length, patchCount);
 assert.equal(new Set(a.patches.map(p => p.id)).size, patchCount);
 assert.equal(a.romSha256.slice(0, 8), romCompatibility.toString(16));
 const descriptors = a.parameterContract.descriptors;
+assert.equal(a.parameterContract.totalCount, 61);
+assert.equal(a.parameterContract.patchParameterCount, 58);
+assert.equal(a.parameterContract.sessionParameterCount, 3);
+assert.equal(a.profile.parameterCount, a.parameterContract.patchParameterCount);
+assert.equal(descriptors.length, a.parameterContract.totalCount);
+assert.equal(descriptors.filter(d => d.scope === "patch").length, 58);
+assert.equal(descriptors.filter(d => d.scope === "session").length, 3);
 assert.equal(new Set(descriptors.map(p => p.numericId)).size, descriptors.length);
 assert.equal(new Set(descriptors.map(p => p.id)).size, descriptors.length);
+const sessionIds = new Set(descriptors.filter(d => d.scope === "session").map(d => d.numericId));
+for (const patch of a.patches) {
+    assert(patch.parameters.every(id => !sessionIds.has(id)), `Session parameter leaked into patch ${patch.id}`);
+}
+assert(a.patches.find(p => p.id === 0).parameters.length > 10, "Juno #0 preliminary capability list is truncated");
+assert(a.patches.find(p => p.id === 128).parameters.length > 25, "FM #128 preliminary capability list is truncated");
 const parameterIndex = new Map(descriptors.map((p, i) => [p.numericId, i]));
 const blockSamples = blockFrames * channels;
 const msPerBlock = blockFrames * 1000 / sampleRateHz;

@@ -123,7 +123,12 @@ onmessage = ({data}) => {
             runtime.begin();
             const manifest = runtime.manifest();
             if (manifest.sourceSha256 !== data.manifest.sourceSha256 ||
-                manifest.romSha256 !== data.manifest.romSha256 || manifest.revision !== data.manifest.revision)
+                manifest.romSha256 !== data.manifest.romSha256 ||
+                manifest.revision !== data.manifest.revision ||
+                manifest.parameterContract.version !== data.manifest.parameterContract?.version ||
+                manifest.parameterContract.totalCount !== data.manifest.parameterContract?.totalCount ||
+                manifest.parameterContract.patchParameterCount !== data.manifest.parameterContract?.patchParameterCount ||
+                manifest.parameterContract.sessionParameterCount !== data.manifest.parameterContract?.sessionParameterCount)
                 throw Error("Manifesto e WASM divergentes");
             pcmPort = data.port;
             pcmPort.onmessage = ({data: packet}) => {

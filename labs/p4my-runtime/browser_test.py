@@ -75,6 +75,16 @@ def run(args):
             report["environment"]["chromium"] = browser.version
             assert page.request.get(assets + "p4my.wasm").headers["content-type"].split(";")[0] == "application/wasm"
             assert manifest["profile"]["patchCount"] == 229
+            contract = manifest["parameterContract"]
+            assert contract["version"] == 1 and contract["totalCount"] == 61
+            assert contract["patchParameterCount"] == 58 and contract["sessionParameterCount"] == 3
+            assert manifest["profile"]["parameterCount"] == 58
+            session_ids = {d["numericId"] for d in contract["descriptors"] if d["scope"] == "session"}
+            assert session_ids == {64, 65, 66}
+            patches_by_id = {p["id"]: p for p in manifest["patches"]}
+            assert len(patches_by_id[0]["parameters"]) > 10
+            assert len(patches_by_id[128]["parameters"]) > 25
+            assert all(not (session_ids & set(p["parameters"])) for p in manifest["patches"])
             print("Chromium", browser.version, url, flush=True)
             if not args.soak_only and not args.response_cycles:
                 verify_ui(page, args.profile)
