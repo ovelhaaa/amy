@@ -78,6 +78,7 @@ bool command(std::istringstream& row, const std::string& name, std::vector<uint8
     if (name == "off") return (row >> channel >> note) && ok(p4my_event(P4MY_OFF, channel, note, 0));
     if (name == "sustain") return (row >> channel >> value) && ok(p4my_event(P4MY_PEDAL, channel, 0, value));
     if (name == "bend") return (row >> channel >> value) && ok(p4my_event(P4MY_BEND, channel, 0, value));
+    if (name == "mod") return (row >> channel >> value) && ok(p4my_event(P4MY_MOD, channel, 0, value));
     if (name == "panic") return ok(p4my_event(P4MY_PANIC, 0, 0, 0));
     if (name == "edit") return (row >> id >> a) && ok(p4my_override(P4myParam(id), a));
     if (name == "echo") return (row >> a >> b >> c) && ok(p4my_echo(a, b, c));

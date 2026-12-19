@@ -11,7 +11,7 @@ export async function compare(module, assets, fixture, encoded, profileId) {
     for (let i = 0; i < fixture.blocks; i++) {
         while (fixture.events[next]?.[0] === i) {
             let [, type, ...args] = fixture.events[next++];
-            if (["sustain", "bend"].includes(type)) args = [args[0], 0, args[1]];
+            if (["sustain", "bend", "mod"].includes(type)) args = [args[0], 0, args[1]];
             if (type === "saveV2") {
                 runtime.check(runtime.w.p4my_save_overrides_v2(runtime.address, preset.length), type);
                 preset.set(scratch);
