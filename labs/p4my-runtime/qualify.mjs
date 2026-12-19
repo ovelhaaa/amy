@@ -34,6 +34,13 @@ process.on("exit", () => {
     if (run.status === "running") publish("failed");
 });
 const fixtures = JSON.parse(readFileSync(new URL("./fixtures.json", import.meta.url)));
+const crossLibmUrl = new URL("./fixtures_cross_libm.json", import.meta.url);
+let crossLibmFixtures = [];
+try {
+    crossLibmFixtures = JSON.parse(readFileSync(crossLibmUrl));
+} catch (error) {
+    if (error.code !== "ENOENT") throw error;
+}
 const native = [resolve(nativeExe)];
 const wasm = [process.execPath, resolve(wasmJs)];
 const wasmBinary = readFileSync(resolve(wasmJs.replace(/\.js$/, ".wasm")));
@@ -94,12 +101,14 @@ const msPerBlock = blockFrames * 1000 / sampleRateHz;
 function stats(pcm, begin = 0, end = pcm.length, other = null) {
     let peak = 0;
     let sum = 0;
+    let differingSamples = 0;
     for (let i = begin; i < end; i++) {
         const sample = other ? pcm[i] - other[i] : pcm[i];
+        if (other && sample !== 0) differingSamples++;
         peak = Math.max(peak, Math.abs(sample));
         sum += sample * sample;
     }
-    return {peak, rms: Math.sqrt(sum / (end - begin))};
+    return {peak, rms: Math.sqrt(sum / (end - begin)), ...(other ? {differingSamples, totalSamples: end - begin} : {})};
 }
 
 function envelope(pcm, [on, off]) {
@@ -152,7 +161,7 @@ function render(target, fixture, label) {
 // Compare stereo PCM directly in Int16 LSB. See the qualification report for
 // measured error and the reasoning behind these separate sample/RMS budgets.
 const limits = {samplePeak: 0, differenceRms: 0, peakDelta: 0, rmsDelta: 0, envelopeMs: msPerBlock};
-const report = {runId: run.id, limits, fixtures: {}, presets: {}};
+const report = {runId: run.id, limits, fixtures: {}, crossLibmFixtures: {}, presets: {}};
 const audio = new Map();
 const failures = [];
 for (const fixture of fixtures) {
@@ -203,6 +212,48 @@ for (const fixture of fixtures) {
     report.fixtures[fixture.name] = metrics;
 }
 
+// Separately classified cross-libm fixtures (e.g., 1 ULP log2f(2.5f) across GCC vs musl libm).
+// Strict 0 LSB gate on fixtures.json remains untouched.
+for (const fixture of crossLibmFixtures) {
+    const results = [render(native, fixture, "native"), render(wasm, fixture, "wasm")];
+    const [left, right] = results;
+    for (let block = 0; block < fixture.blocks; block++) {
+        assert.deepEqual(left.trace[block].state, right.trace[block].state, fixture.name + " state at " + block);
+        if (fixture.checks) {
+            assert.deepEqual(left.trace[block].revisions, right.trace[block].revisions);
+            left.trace[block].parameters.forEach((value, i) => {
+                const other = right.trace[block].parameters[i];
+                if (value === null || other === null) assert.equal(value, other);
+                else {
+                    assert.deepEqual(value.slice(3), other.slice(3));
+                    value.slice(0, 3).forEach((field, j) => assert(Math.abs(field - other[j]) < 0.001));
+                }
+            });
+        }
+    }
+    const nativeStats = stats(left.pcm);
+    const wasmStats = stats(right.pcm);
+    const diff = stats(left.pcm, 0, left.pcm.length, right.pcm);
+    const tol = fixture.tolerance;
+    const withinTolerance =
+        diff.peak <= tol.samplePeak &&
+        diff.rms <= tol.differenceRms &&
+        Math.abs(nativeStats.peak - wasmStats.peak) <= tol.peakDelta &&
+        Math.abs(nativeStats.rms - wasmStats.rms) <= tol.rmsDelta;
+    report.crossLibmFixtures[fixture.name] = {
+        classification: fixture.classification,
+        cause: fixture.cause,
+        tolerance: tol,
+        withinTolerance,
+        native: nativeStats,
+        wasm: wasmStats,
+        difference: diff
+    };
+    if (!withinTolerance) {
+        failures.push(fixture.name + " cross-libm tolerance");
+    }
+}
+
 function crc32(bytes) {
     let crc = 0xffffffff;
     for (const byte of bytes) {
@@ -241,4 +292,4 @@ report.failures = failures;
 writeJson("equivalence", report);
 assert.deepEqual(failures, [], "See " + join(out, "equivalence.json"));
 publish("passed");
-console.log(`PASS: ${fixtures.length} Native/WASM PCM fixtures and two cross-target preset records`);
+console.log(`PASS: ${fixtures.length} deterministic 0-LSB Native/WASM fixtures, ${crossLibmFixtures.length} cross-libm classified fixture(s), and two cross-target preset records`);

@@ -90,8 +90,9 @@ def run(args):
                 verify_ui(page, args.profile)
                 if args.reference:
                     result = continuity(page, args.reference, assets, args.profile)
-                    worst = max(channel["peakDifference"] for pair in result.values() for channel in pair)
-                    print(f"PCM continuity: {len(result)} fixtures, worst difference {worst} LSB", flush=True)
+                    worst = max(channel["peakDifference"] for pair in result["deterministic"].values() for channel in pair)
+                    cross_count = len(result.get("crossLibm", {}))
+                    print(f"PCM continuity: {len(result['deterministic'])} deterministic fixtures (worst {worst} LSB), {cross_count} cross-libm fixture(s)", flush=True)
                     args.reference_report.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
             # The qualification script is served locally, while imports come from the deployed artifact.
             if not args.url:
@@ -269,22 +270,39 @@ def verify_midi(page, active, phase):
 
 def continuity(page, reference, assets, profile):
     fixtures = json.loads((HERE / "fixtures.json").read_text())
+    cross_path = HERE / "fixtures_cross_libm.json"
+    cross_fixtures = json.loads(cross_path.read_text()) if cross_path.is_file() else []
     module_url = assets + "p4my.wasm"
     page.evaluate("""async ([url, assets]) => {
         window.reference = await import("/qualification/reference.mjs");
         window.referenceWasm = await WebAssembly.compileStreaming(fetch(url));
         window.referenceAssets = assets;
     }""", [module_url, assets])
-    result = {}
+    deterministic = {}
     for fixture in fixtures:
         pcm = (reference / (fixture["name"] + ".native.s16le")).read_bytes()
         metrics = page.evaluate("""([fixture, reference, profile]) =>
             window.reference.compare(window.referenceWasm, window.referenceAssets, fixture, reference, profile)
         """, [fixture, base64.b64encode(pcm).decode("ascii"), profile])
-        result[fixture["name"]] = metrics
+        deterministic[fixture["name"]] = metrics
         for channel in metrics:
-            assert channel["peakDifference"] == 0 and channel["rmsDifference"] == 0, result
-    return result
+            assert channel["peakDifference"] == 0 and channel["rmsDifference"] == 0, deterministic
+    cross_libm = {}
+    for fixture in cross_fixtures:
+        pcm = (reference / (fixture["name"] + ".native.s16le")).read_bytes()
+        metrics = page.evaluate("""([fixture, reference, profile]) =>
+            window.reference.compare(window.referenceWasm, window.referenceAssets, fixture, reference, profile)
+        """, [fixture, base64.b64encode(pcm).decode("ascii"), profile])
+        tol = fixture["tolerance"]
+        for channel in metrics:
+            assert channel["peakDifference"] <= tol["samplePeak"] and channel["rmsDifference"] <= tol["differenceRms"], metrics
+        cross_libm[fixture["name"]] = {
+            "classification": fixture["classification"],
+            "cause": fixture["cause"],
+            "tolerance": tol,
+            "channels": metrics,
+        }
+    return {"deterministic": deterministic, "crossLibm": cross_libm}
 
 
 if __name__ == "__main__":

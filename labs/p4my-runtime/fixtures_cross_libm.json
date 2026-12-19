@@ -1,0 +1,51 @@
+[
+  {
+    "name": "studio-fm-algo-ratio-2p5",
+    "classification": "cross-libm",
+    "cause": "1 ULP divergence in log2f(2.5f) across libm implementations (MinGW GCC libm vs Emscripten musl libm); DSP intentionally unchanged.",
+    "tolerance": {
+      "samplePeak": 1,
+      "differenceRms": 0.15,
+      "peakDelta": 1,
+      "rmsDelta": 0.15
+    },
+    "blocks": 144,
+    "events": [
+      [0, "load", 128],
+      [4, "edit", 57, 5],
+      [4, "edit", 4, 80],
+      [4, "edit", 5, 55],
+      [4, "edit", 11, 2.5],
+      [6, "saveV2"],
+      [8, "on", 0, 48, 96],
+      [8, "on", 0, 55, 96],
+      [8, "on", 0, 60, 96],
+      [8, "on", 0, 64, 96],
+      [30, "allOff", 0],
+      [38, "clearAll"],
+      [46, "restoreV2"],
+      [52, "on", 0, 48, 96],
+      [52, "on", 0, 55, 96],
+      [52, "on", 0, 60, 96],
+      [52, "on", 0, 64, 96],
+      [92, "allOff", 0]
+    ],
+    "states": [
+      [8, 128, 4, 0],
+      [30, 128, 0, 0],
+      [52, 128, 4, 0],
+      [92, 128, 0, 0]
+    ],
+    "signal": [12, 88],
+    "checks": [
+      [6, 57, 5, 1],
+      [6, 5, 55, 1],
+      [6, 11, 2.5, 1],
+      [40, 57, "original", 0],
+      [46, 57, 5, 1],
+      [46, 4, 80, 1],
+      [46, 5, 55, 1],
+      [46, 11, 2.5, 1]
+    ]
+  }
+]
