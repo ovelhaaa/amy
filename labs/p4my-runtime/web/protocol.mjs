@@ -79,21 +79,53 @@ export function coalesceKey(type, args) {
 }
 
 export class ControlCoalescer {
-    constructor(send, {intervalMs = 16, schedule = fn => setTimeout(fn, intervalMs), cancel = id => clearTimeout(id), onCoalesced = () => {}} = {}) {
+    constructor(send, {
+        intervalMs = 16,
+        schedule = fn => setTimeout(fn, intervalMs),
+        cancel = id => clearTimeout(id),
+        onCoalesced = () => {},
+        onInvalidated = () => {}
+    } = {}) {
         this.send = send;
         this.intervalMs = intervalMs;
         this.schedule = schedule;
         this.cancel = cancel;
         this.onCoalesced = onCoalesced;
+        this.onInvalidated = onInvalidated;
         this.pending = new Map();
         this.timer = null;
         this.coalescedCount = 0;
     }
 
+    hasPending() {
+        return this.pending.size > 0;
+    }
+
+    cancelKey(key, reason = "Substituído") {
+        if (!this.pending.has(key)) return false;
+        const entry = this.pending.get(key);
+        this.pending.delete(key);
+        if (!this.pending.size && this.timer !== null) {
+            this.cancel(this.timer);
+            this.timer = null;
+        }
+        this.onInvalidated(key, entry, reason);
+        return true;
+    }
+
     enqueue(type, ...args) {
         const key = coalesceKey(type, args);
         if (!key) {
-            // Preserve causal order relative to any pending edit before critical/discrete events.
+            // Generation-breaking commands invalidate queued continuous controls immediately.
+            if (type === "panic" || type === "load") {
+                this.clear("Geração invalidada");
+                return this.send(type, ...args);
+            }
+            // Releases never wait behind a coalescer flush.
+            if (isRelease({type, args})) {
+                return this.send(type, ...args);
+            }
+            // Preserve causal order before Note On, Sustain On, discrete edits, topology, and V2 ops.
             if (this.pending.size) this.flush();
             return this.send(type, ...args);
         }
@@ -122,11 +154,32 @@ export class ControlCoalescer {
         return entries.map(({type, args}) => this.send(type, ...args));
     }
 
-    clear() {
+    flushKeys(predicate) {
+        if (!this.pending.size) return [];
+        const matched = [];
+        for (const [key, entry] of this.pending) {
+            if (predicate(key, entry)) {
+                matched.push(entry);
+                this.pending.delete(key);
+            }
+        }
+        if (!this.pending.size && this.timer !== null) {
+            this.cancel(this.timer);
+            this.timer = null;
+        }
+        return matched.map(({type, args}) => this.send(type, ...args));
+    }
+
+    clear(reason = "Geração invalidada") {
         if (this.timer !== null) {
             this.cancel(this.timer);
             this.timer = null;
         }
+        if (!this.pending.size) return;
+        const invalidated = [...this.pending.entries()];
         this.pending.clear();
+        for (const [key, entry] of invalidated) {
+            this.onInvalidated(key, entry, reason);
+        }
     }
 }

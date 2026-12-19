@@ -324,14 +324,16 @@ test("TimingStats tracks mean, p95, p99, min and max with fixed buckets", () => 
     assert.equal(stats.snapshot(), null);
 });
 
-test("ControlCoalescer merges continuous edits, flushes final value, and never delays releases or topology", () => {
+test("ControlCoalescer merges continuous edits, flushes before Note On/topology, never delays releases, and invalidates on panic/load", () => {
     const sent = [];
     const coalesced = [];
+    const invalidated = [];
     let scheduled = null;
     const coalescer = new ControlCoalescer((type, ...args) => sent.push([type, ...args]), {
         schedule: fn => { scheduled = fn; return 1; },
         cancel: () => { scheduled = null; },
-        onCoalesced: key => coalesced.push(key)
+        onCoalesced: key => coalesced.push(key),
+        onInvalidated: (key, entry, reason) => invalidated.push([key, reason])
     });
     coalescer.enqueue("edit", 0, 400);
     coalescer.enqueue("edit", 0, 800);
@@ -341,17 +343,41 @@ test("ControlCoalescer merges continuous edits, flushes final value, and never d
     // Topology edit flushes pending continuous edit first and executes immediately.
     coalescer.enqueue("edit", FM_ALGORITHM_PARAM_ID, 5);
     assert.deepEqual(sent, [["edit", 0, 1200], ["edit", 57, 5]]);
-    // Release never coalesces.
+    // Note On (vel > 0) flushes pending continuous edit so the new note uses the edited value.
+    coalescer.enqueue("edit", 0, 650);
+    coalescer.enqueue("on", 0, 60, 100);
+    assert.deepEqual(sent.slice(2), [["edit", 0, 650], ["on", 0, 60, 100]]);
+    // Releases (off, on vel=0, sustain 0, allOff, soundOff) never wait behind queued continuous edits.
     coalescer.enqueue("bend", 0, 0, 100);
     coalescer.enqueue("bend", 0, 0, 200);
     coalescer.enqueue("off", 0, 60);
-    assert.deepEqual(sent.slice(2), [["bend", 0, 0, 200], ["off", 0, 60]]);
+    coalescer.enqueue("sustain", 0, 0, 0);
+    coalescer.enqueue("on", 0, 60, 0);
+    assert.deepEqual(sent.slice(4), [["off", 0, 60], ["sustain", 0, 0, 0], ["on", 0, 60, 0]]);
+    assert(coalescer.hasPending());
+    // Panic invalidates queued continuous controls immediately.
+    coalescer.enqueue("panic");
+    assert.equal(coalescer.hasPending(), false);
+    assert.equal(sent.at(-1)[0], "panic");
+    assert.deepEqual(invalidated.at(-1), ["bend:0", "Geração invalidada"]);
     // Timer flush delivers final echo value.
     coalescer.enqueue("echo", 120, 0.3, 0.2);
     coalescer.enqueue("echo", 180, 0.4, 0.25);
     assert(scheduled);
     scheduled();
     assert.deepEqual(sent.at(-1), ["echo", 180, 0.4, 0.25]);
+    // load invalidates queued edit instead of flushing it into old patch.
+    coalescer.enqueue("edit", 0, 999);
+    coalescer.enqueue("load", 128);
+    assert.deepEqual(sent.at(-1), ["load", 128]);
+    assert.equal(coalescer.hasPending(), false);
+    // cancelKey removes only the targeted entry.
+    coalescer.enqueue("edit", 0, 500);
+    coalescer.enqueue("edit", 1, 1.2);
+    assert.equal(coalescer.cancelKey("edit:0", "Substituído"), true);
+    assert.equal(coalescer.hasPending(), true);
+    coalescer.flush();
+    assert.deepEqual(sent.at(-1), ["edit", 1, 1.2]);
 });
 
 test("applyParameterUpdate reconciles full and delta snapshots accurately", () => {

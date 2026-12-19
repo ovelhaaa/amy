@@ -1,5 +1,6 @@
 import {BACKEND_MODES, SynthBackend} from "./synth-backend.mjs";
 import {IncompatibilityError, packV2Envelope, unpackV2Input, validateV2Compatibility} from "./v2-preset.mjs";
+import {ParameterRequestTracker} from "./parameter-tracker.mjs";
 
 const CONTRACT_ABI = 1;
 const CONTRACT_PARAM_VERSION = 1;
@@ -75,7 +76,8 @@ export class P4myReferenceBackend extends SynthBackend {
         this.transition = null;
         this.engineErrors = 0;
         this.lastError = null;
-        this.parameterRequests = new Map();
+        this.tracker = new ParameterRequestTracker();
+        this.parameterRequests = this.tracker.map;
         this.resetRequestSeq = undefined;
 
         this.midiAccess = null;
@@ -142,7 +144,17 @@ export class P4myReferenceBackend extends SynthBackend {
             this.handleEngineEvent(type, value);
         });
         this.performance = new perfMod.Performance(
-            (...args) => this.engine.commandAt(this.dispatchTimestamp ?? performance.now(), ...args),
+            (...args) => {
+                // Guarantee causal ordering: any pending continuous edit applies strictly
+                // before a new Note On across QWERTY, touch, Web MIDI, and API callers,
+                // while Note Off / Sustain Off / All Notes Off / Sound Off / Panic never wait.
+                if (args[0] === "on" && args[3] > 0) {
+                    this.coalescer?.flush();
+                } else if (args[0] === "panic") {
+                    this.coalescer?.clear("Geração invalidada");
+                }
+                return this.engine.commandAt(this.dispatchTimestamp ?? performance.now(), ...args);
+            },
             owner => this.emit("ownerLost", owner)
         );
         this.coalescer = new protocolMod.ControlCoalescer(
@@ -151,9 +163,14 @@ export class P4myReferenceBackend extends SynthBackend {
                 intervalMs: this.coalescingMs,
                 onCoalesced: (key, prev) => {
                     if (prev?.type === "edit") {
+                        this.tracker.markCoalesced(prev.args[0]);
+                    }
+                },
+                onInvalidated: (key, prev, reason) => {
+                    if (prev?.type === "edit") {
                         const id = prev.args[0];
-                        const cur = this.parameterRequests.get(id);
-                        if (cur) cur.coalescedCount = (cur.coalescedCount ?? 0) + 1;
+                        const updated = this.tracker.invalidateQueued(id, reason);
+                        if (updated) this.emit("parameterRequest", {id, request: updated});
                     }
                 }
             }
@@ -166,14 +183,8 @@ export class P4myReferenceBackend extends SynthBackend {
         if (type === "edit" || type === "clear") {
             const id = args[0];
             const requested = type === "clear" ? "Original" : args[1];
-            const prev = this.parameterRequests.get(id);
-            this.parameterRequests.set(id, {
-                requested,
-                seq,
-                coalescedCount: prev?.coalescedCount ?? 0,
-                status: seq ? "Aguardando confirmação" : "Comando recusado pelo transporte"
-            });
-            this.emit("parameterRequest", {id, request: this.parameterRequests.get(id)});
+            const req = this.tracker.markDispatched(id, type, requested, seq, this.engine.epoch);
+            this.emit("parameterRequest", {id, request: req});
         }
         return seq;
     }
@@ -181,16 +192,16 @@ export class P4myReferenceBackend extends SynthBackend {
     handleEngineEvent(type, value) {
         switch (type) {
             case "phase":
-                if (value !== "Ativo") this.coalescer?.clear();
+                if (value !== "Ativo") this.coalescer?.clear("Geração invalidada");
                 this.emit("phase", value);
                 break;
             case "closed":
                 this.emit("closed", value);
                 break;
             case "reset":
-                this.coalescer?.clear();
+                this.coalescer?.clear("Geração invalidada");
                 this.performance?.reset();
-                this.parameterRequests.clear();
+                this.tracker.clearAll();
                 this.resetRequestSeq = undefined;
                 if (!value) {
                     this.state = this.metrics = this.timing = this.queue = this.rate = null;
@@ -235,29 +246,19 @@ export class P4myReferenceBackend extends SynthBackend {
     }
 
     handleParameterResult(result) {
-        const {seq, status} = result;
-        if (seq !== undefined && seq === this.resetRequestSeq) {
+        const patchIds = this.manifest?.parameterContract?.descriptors
+            ? this.manifest.parameterContract.descriptors.filter(d => d.scope === "patch").map(d => d.numericId)
+            : [];
+        const {bulkStatus, changedIds} = this.tracker.handleResult(result, this.engine?.epoch, patchIds);
+        if (bulkStatus !== null) {
             this.resetRequestSeq = undefined;
-            if (!status) {
-                for (const d of this.manifest.parameterContract.descriptors) {
-                    if (d.scope === "patch" && (this.parameterRequests.get(d.numericId)?.seq ?? 0) <= seq) {
-                        this.parameterRequests.delete(d.numericId);
-                    }
-                }
-            }
-            this.emit("bulkStatus", status || "Overrides do patch restaurados");
+            this.emit("bulkStatus", bulkStatus);
         }
-        let changed = false;
-        for (const [id, request] of this.parameterRequests) {
-            if (seq !== undefined && request.seq === seq) {
-                request.seq = undefined;
-                request.status = status || "Confirmado pelo runtime";
-                request.error = status ? String(status) : null;
-                changed = true;
-                this.emit("parameterRequest", {id, request});
-            }
+        for (const id of changedIds) {
+            const request = this.tracker.get(id);
+            if (request) this.emit("parameterRequest", {id, request});
         }
-        if (changed) this.emit("parameterRequestsChanged", this.parameterRequests);
+        if (changedIds.length) this.emit("parameterRequestsChanged", this.parameterRequests);
     }
 
     async start({patch = undefined, profile = undefined} = {}) {
@@ -407,8 +408,10 @@ export class P4myReferenceBackend extends SynthBackend {
             else if (type === "channelOff") {
                 this.performance.channelOff(channel, value, src => src.startsWith("midi:") || src.startsWith("midi-pedal:"));
             } else if (type === "bend") {
+                this.coalescer?.cancelKey?.(`bend:${channel}`, "Substituído por MIDI");
                 this.engine.commandAt(timestamp, "bend", channel, 0, value);
             } else if (type === "mod") {
+                this.coalescer?.cancelKey?.(`mod:${channel}`, "Substituído por MIDI");
                 this.engine.commandAt(timestamp, "mod", channel, 0, value);
             }
         });
@@ -487,26 +490,24 @@ export class P4myReferenceBackend extends SynthBackend {
         const numericId = Number(id);
         const descriptor = this.descriptorById?.get(numericId);
         if (!descriptor) {
-            const req = {requested: value, seq: undefined, status: "ID de parâmetro desconhecido", error: "ID desconhecido"};
-            this.parameterRequests.set(numericId, req);
+            const req = this.tracker.markUnknown(numericId, value);
             this.emit("parameterRequest", {id: numericId, request: req});
             return null;
         }
         if (!this.accepting) return null;
+        const numericValue = Number(value);
         if (immediate || descriptor.policy === "topology" || descriptor.type !== "float") {
-            this.coalescer?.flush();
-            return this.dispatchParameterCommand("edit", [numericId, Number(value)]);
+            // Drop any older queued edit for this same ID instead of sending it right before the override.
+            this.coalescer?.cancelKey?.(`edit:${numericId}`, "Substituído por envio imediato");
+            if (descriptor.policy === "topology") {
+                this.coalescer?.flush();
+            }
+            return this.dispatchParameterCommand("edit", [numericId, numericValue]);
         }
-        // Track visual pending intent while coalescing high-frequency continuous drags.
-        const prev = this.parameterRequests.get(numericId);
-        this.parameterRequests.set(numericId, {
-            requested: Number(value),
-            seq: prev?.seq ?? null,
-            coalescedCount: prev?.coalescedCount ?? 0,
-            status: "Aguardando envio"
-        });
-        this.emit("parameterRequest", {id: numericId, request: this.parameterRequests.get(numericId)});
-        return this.coalescer?.enqueue("edit", numericId, Number(value)) ?? null;
+        // Track visual pending intent without inheriting any prior in-flight seq.
+        const req = this.tracker.queueEdit(numericId, numericValue);
+        this.emit("parameterRequest", {id: numericId, request: req});
+        return this.coalescer?.enqueue("edit", numericId, numericValue) ?? null;
     }
 
     flushParameters() {
@@ -515,13 +516,21 @@ export class P4myReferenceBackend extends SynthBackend {
 
     resetParameter(id) {
         const numericId = Number(id);
-        this.coalescer?.flush();
+        // Never flush a stale queued edit for the same ID immediately before clearing it.
+        this.coalescer?.cancelKey?.(`edit:${numericId}`, "Substituído por restauração");
         return this.dispatchParameterCommand("clear", [numericId]);
     }
 
     resetAllOverrides() {
-        this.coalescer?.flush();
+        // Cancel queued patch edits (IDs < 58) so stale edits cannot land around clearAll.
+        const patchIds = this.manifest?.parameterContract?.descriptors
+            ? this.manifest.parameterContract.descriptors.filter(d => d.scope === "patch").map(d => d.numericId)
+            : [];
+        for (const id of patchIds) {
+            this.coalescer?.cancelKey?.(`edit:${id}`, "Substituído por restauração do patch");
+        }
         this.resetRequestSeq = this.engine?.command("clearAll");
+        this.tracker.beginBulkReset(this.resetRequestSeq, this.engine?.epoch);
         this.emit("bulkStatus", this.resetRequestSeq ? "Restauração pendente" : "Restauração recusada");
         return this.resetRequestSeq;
     }
